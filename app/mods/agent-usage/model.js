@@ -51,10 +51,14 @@ export function ago(ms, now) {
   return h < 48 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`;
 }
 
-// The open agent panes, in the shape `--panes` takes. `agents` and `panes`
-// are herdr-app's agents() and panes() lists.
-export function openPanes(agents, panes) {
+// The open agent panes, in the shape `--panes` takes. `agents`, `panes` and
+// `terminals` are herdr-app's agents(), panes() and terminals() lists. The
+// agent process's own folder (the terminal's foreground) beats the pane's:
+// a shell can start in one folder and run the agent from another, and
+// usagebar finds a session by the folder its agent runs in.
+export function openPanes(agents, panes, terminals = []) {
   const byPane = new Map(panes.map((p) => [p.pane, p]));
+  const byAddress = new Map(terminals.map((t) => [t.address, t]));
   return agents.map((a) => {
     const key = a.program?.key ?? a.app ?? "";
     // The pane share names a pane by its tab (or space and tab number when
@@ -62,7 +66,8 @@ export function openPanes(agents, panes) {
     // tell two panes of one tab apart.
     const label = /^\d+$/.test(a.tab_name ?? "") ? `${a.space_name} ${a.tab_name}` : a.tab_name || a.space_name;
     // status (working/blocked/idle/done) tells usagebar which requests are really in flight.
-    return { paneId: a.address, agent: AGENT_IDS[key] ?? key, label, cwd: byPane.get(a.pane)?.cwd ?? null, status: a.status ?? null };
+    const cwd = byAddress.get(a.address)?.foreground?.cwd || byPane.get(a.pane)?.cwd || null;
+    return { paneId: a.address, agent: AGENT_IDS[key] ?? key, label, cwd, status: a.status ?? null };
   }).filter((p) => p.agent);
 }
 
@@ -137,8 +142,9 @@ export function compactName(p, g) {
 // What the compact view says for an account with no window.
 export const compactPlaceholder = (p) => (p.status === "needs-login" ? `run ${p.action}` : p.status === "no-data" ? "no usage yet" : "no data");
 
-// "446" -> "446 tok/s"; the report's "—" (not recorded) stays bare.
-const rateText = (rate) => (rate === "—" ? rate : `${rate} tok/s`);
+// "446" -> "446/s" under a "tok/s" label, so "171k/s" fits a narrow tile; the
+// report's "—" (not recorded) stays bare.
+const rateText = (rate) => (rate === "—" ? rate : `${rate}/s`);
 
 const activeLabel = (n) => (n > 0 ? `● ${n} active` : "idle");
 
@@ -156,8 +162,8 @@ function providerThroughputView(p) {
     hasStats: p.requests > 0,
     tiles: [
       { label: "TTFT", value: text.ttft },
-      { label: "Output", value: rateText(text.outputRate) },
-      { label: "Input", value: rateText(text.inputRate) },
+      { label: "Out tok/s", value: rateText(text.outputRate) },
+      { label: "In tok/s", value: rateText(text.inputRate) },
       { label: "Response", value: text.response },
     ],
     bars: p.buckets.map((b) => (peak > 0 ? b / peak : 0)),

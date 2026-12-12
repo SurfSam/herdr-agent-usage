@@ -11,20 +11,28 @@ import (
 	"strings"
 )
 
+// flattenSessionPath applies pi's path-to-folder rule: one leading separator
+// is dropped, then every separator and drive colon becomes "-", on every OS.
+func flattenSessionPath(cleaned string) string {
+	trimmed := strings.TrimPrefix(cleaned, string(filepath.Separator))
+	return strings.Map(func(r rune) rune {
+		if r == '/' || r == '\\' || r == ':' {
+			return '-'
+		}
+		return r
+	}, trimmed)
+}
+
 // EncodePiSessionDir encodes a cwd the way stock pi does:
 //
 //	/Users/me/proj -> --Users-me-proj--
+//	S:\Code        -> --S--Code--
 func EncodePiSessionDir(cwd string) string {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
 		return ""
 	}
-	cleaned := filepath.Clean(cwd)
-	if cleaned == string(filepath.Separator) {
-		return "----"
-	}
-	trimmed := strings.TrimPrefix(cleaned, string(filepath.Separator))
-	return "--" + strings.ReplaceAll(trimmed, string(filepath.Separator), "-") + "--"
+	return "--" + flattenSessionPath(filepath.Clean(cwd)) + "--"
 }
 
 // EncodeOMPSessionDir encodes a cwd the way OMP organizes sessions:
@@ -39,7 +47,7 @@ func EncodeOMPSessionDir(cwd string) string {
 	if err == nil && home != "" {
 		home = filepath.Clean(home)
 		if cleaned == home {
-			return "--" + strings.ReplaceAll(strings.TrimPrefix(cleaned, string(filepath.Separator)), string(filepath.Separator), "-") + "--"
+			return "--" + flattenSessionPath(cleaned) + "--"
 		}
 		if rel, err := filepath.Rel(home, cleaned); err == nil && rel != "" && !strings.HasPrefix(rel, "..") {
 			return "-" + strings.ReplaceAll(rel, string(filepath.Separator), "-")

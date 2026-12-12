@@ -12,7 +12,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, home, appHome, readTextFile, watchFolder, agents, panes, layout, theme, settings } from "herdr";
+import { exec, home, appHome, readTextFile, watchFolder, agents, panes, terminals, layout, theme, settings } from "herdr";
 import {
   FAMILIES, bandColors, fillWidth, openPanes, groupAccounts, groupName, accountTitle, hint, percentWord,
   shareLine, noDataText, metaText, calloutParts, compactName, compactPlaceholder, lowCacheText, emptyStateTitle,
@@ -86,7 +86,7 @@ export default class AgentUsage extends View {
     if (this.busy) { this.rerun = true; return; }
     this.busy = true; this.rerun = false;
     const wantAll = this.all;
-    const panesArg = JSON.stringify(openPanes(agents(), panes()));
+    const panesArg = JSON.stringify(openPanes(agents(), panes(), terminals()));
     cx.spawn(async (cx) => {
       let stale = () => token !== this.generation || wantAll !== this.all;
       try {

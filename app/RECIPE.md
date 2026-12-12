@@ -40,7 +40,7 @@ panel. The preview uses synthetic account data.
   - A **Throughput** section after the accounts: `last 1h · 14 reqs` and
     `● 2 active` in the heading, then one part per API provider (`anthropic`,
     `sipgate`, …): its name, model and request count, `● N active`, four
-    tiles (TTFT, Output and Input tok/s, Response), a bar per 5 minutes of
+    tiles (TTFT, Out and In tok/s, Response), a bar per 5 minutes of
     output tokens with the hour's totals and, when it served several models,
     a per-model table (TTFT, tok/s, resp, out). Compact folds each provider
     to one row: `anthropic ● 2  1.2s · 446/s · 3.2s · 24.5k`.

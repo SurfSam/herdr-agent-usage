@@ -8,10 +8,17 @@ import (
 )
 
 func TestEncodePiSessionDir(t *testing.T) {
-	got := EncodePiSessionDir("/Users/megablacklabel")
-	want := "--Users-megablacklabel--"
-	if got != want {
-		t.Fatalf("got %q want %q", got, want)
+	// Folder names copied from real ~/.pi and ~/.omp session roots.
+	cases := map[string]string{
+		"/Users/megablacklabel": "--Users-megablacklabel--",
+		"/":                     "----",
+		`S:\Code`:               "--S--Code--",
+		`S:\Code\KSF\ksf-next\.worktrees\from-main-20261208`: "--S--Code-KSF-ksf-next-.worktrees-from-main-20261208--",
+	}
+	for cwd, want := range cases {
+		if got := EncodePiSessionDir(cwd); got != want {
+			t.Errorf("EncodePiSessionDir(%q) = %q, want %q", cwd, got, want)
+		}
 	}
 }
 

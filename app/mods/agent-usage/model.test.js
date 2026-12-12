@@ -77,11 +77,13 @@ test("openPanes maps herdr agents to --panes entries", () => {
     { address: "a3", pane: 3, app: "codex", tab_name: "", space_name: "Project Beta" },
     { address: "a4", pane: 4, tab_name: "x", space_name: "y" },
   ];
-  const panes = [{ pane: 2, cwd: "/work/alpha" }];
-  assert.deepEqual(openPanes(agents, panes), [
+  const panes = [{ pane: 2, cwd: "/work/alpha" }, { pane: 3, cwd: "/work/shell-start" }];
+  // a3's shell started in one folder and runs codex from another.
+  const terminals = [{ address: "a2", foreground: null }, { address: "a3", foreground: { pid: 7, cwd: "/work/beta" } }];
+  assert.deepEqual(openPanes(agents, panes, terminals), [
     { paneId: "a1", agent: "agy", label: "api", cwd: null, status: null },
     { paneId: "a2", agent: "claude", label: "Project Alpha 3", cwd: "/work/alpha", status: "working" },
-    { paneId: "a3", agent: "codex", label: "Project Beta", cwd: null, status: null },
+    { paneId: "a3", agent: "codex", label: "Project Beta", cwd: "/work/beta", status: null },
   ]);
 });
 
@@ -107,7 +109,7 @@ test("throughputView arranges the report's throughput text", () => {
   assert.equal(view.span, "1h · 5m bars");
   const [anthropic, sipgate, openai] = view.providers;
   assert.deepEqual(view.providers.map((p) => [p.name, p.active]), [["anthropic", "● 1 active"], ["sipgate", "● 1 active"], ["openai", "idle"]]);
-  assert.deepEqual(anthropic.tiles.map((t) => t.value), ["800ms", "446 tok/s", "—", "2.2s"]);
+  assert.deepEqual(anthropic.tiles.map((t) => [t.label, t.value]), [["TTFT", "800ms"], ["Out tok/s", "446/s"], ["In tok/s", "—"], ["Response", "2.2s"]]);
   assert.deepEqual(anthropic.bars, [0, 0.25, 1]);
   assert.equal(anthropic.tokens, "1.2k out · 59k in");
   assert.equal(anthropic.meta, "2 reqs", "several models get a table, not a name in the heading");

@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, nextCommand, exec, home, appHome, readTextFile, notify, agents } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, nextCommand, exec, home, appHome, readTextFile, notify, agents, terminals } from "herdr";
 // model.js is a link to ../agent-usage/model.js: herdr-app only loads modules inside the mod's own folder, and the installer copies the link as a real file.
 import { openPanes, toastNotifications, usagebarCommand } from "./model.js";
 
@@ -57,7 +57,7 @@ export default class Tabs extends View {
     this.toastBusy = true;
     cx.spawn(async () => {
       try {
-        const r = await this.usagebar(["notify", "--json", "--panes", JSON.stringify(openPanes(agents(), panes()))]);
+        const r = await this.usagebar(["notify", "--json", "--panes", JSON.stringify(openPanes(agents(), panes(), terminals()))]);
         if (r.code !== 0) return;
         for (const n of toastNotifications(JSON.parse(r.stdout).toasts, undefined, this.paths.openCommand)) notify(n);
       } catch { /* the next tick retries */ }
