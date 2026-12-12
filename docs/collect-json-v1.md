@@ -10,15 +10,19 @@ usagebar collect --format v1 [--all] [--quotas-only] [--panes JSON|-]
 
 - Without `--all` only providers with an open agent pane are kept (the pane's
   default). `--panes` supplies those panes as a JSON array instead of asking
-  herdr: `[{"paneId":"p1","agent":"claude","label":"api","cwd":"/repo"}]`
+  herdr: `[{"paneId":"p1","agent":"claude","label":"api","cwd":"/repo","status":"working"}]`
   (`agent` is the herdr agent id; entries without one are ignored; `-` reads
-  the array from stdin). An empty array means no agent panes are open.
+  the array from stdin). Optional fields: `sessionId` with `sessionKind`
+  (`"id"` or `"path"`, default `"id"`), and `status` (`working`, `blocked`,
+  `idle`, `done`), which decides whether an unfinished request counts as
+  active. An empty array means no agent panes are open.
 - `[ui] providers` limits subscription quotas to the listed families, including
   all configured profiles in each allowed family. It does not filter
   pay-as-you-go usage. Omit the key to allow all quota families; an empty or
   invalid list yields no quota providers. `--all` skips only open-pane
   filtering; it does not override this allowlist.
-- `--quotas-only` skips pane shares, pay-as-you-go blocks and cache warnings.
+- `--quotas-only` skips pane shares, pay-as-you-go blocks, throughput and
+  cache warnings.
 - Without `--format` the command prints the older, unversioned debug shape.
 - `--format` and `--panes` require non-empty values. Missing values and
   `--panes null` (including stdin `null`) exit 2 with no JSON output; use `[]`
@@ -82,6 +86,26 @@ Adding fields is compatible. Renaming or removing one bumps `version`.
     "paneActivity": null
   }],
   "lowCachePanes": [{ "label": "Task A", "hitPercent": 35 }],
+  // Live token throughput of the open panes over the last hour; null when no
+  // open pane's harness recorded a response in that hour or one in flight.
+  "throughput": {
+    "windowMinutes": 60, "tag": "1h",
+    "requests": 14,                  // responses completed in the window
+    "ttftMs": 1200,                  // median time to first token, or null
+    "outputTokensPerSec": 446.2,     // output tokens / generation seconds, or null
+    "inputTokensPerSec": 12000,      // prompt tokens / TTFT seconds, or null
+    "responseMs": 3200,              // median request-to-completion time, or null
+    "outputTokens": 24500, "inputTokens": 1200000,
+    "text": { "ttft": "1.2s", "outputRate": "446", "inputRate": "12k", "response": "3.2s",
+              "outputTokens": "24.5k", "inputTokens": "1.2M", "requests": "14 reqs" },
+                                     // what the text pane prints; "—" for a null figure
+    "active": 2,                     // requests in flight now
+    "activeByAgent": [{ "agent": "claude", "count": 1 }, { "agent": "codex", "count": 1 }],
+    "bucketMinutes": 5,
+    "buckets": [0, 120, 3400, 0, 0, 0, 0, 0, 0, 0, 980, 2100],  // output tokens, oldest first
+    "sparkline": " ▁█      ▃▅",
+    "models": [{ "model": "claude-opus-5-5", "requests": 7, "ttftMs": 1200, "…": "same fields as above" }]
+  },
   // Exact input files; watch their parent folders and compare file contents.
   "watchFiles": ["/home/me/.claude/herdr-usagebar/claude-limits-latest.json"],
   // Input-only trees; folders may not exist yet.
@@ -108,6 +132,18 @@ For Codex, `[codex] show_email = true` adds the optional `currentLoginEmail`
 field when the local login has an email. This is the current profile login,
 not the owner of its saved quota reading. The `identity` remains the profile's
 `CODEX_HOME`, and `account` and `sameAccountAs` are not derived from the email.
+
+`throughput` figures come from each harness's own records. TTFT (and with it
+input tokens/s) exists only where the harness stamps the first output: OMP's
+`ttft`, Claude Code's thinking duration on a thinking-first response, Codex's
+turn-level `time_to_first_token_ms` for a turn's first response, and OpenCode's
+first text or reasoning part. Output tokens/s runs from the first token when
+it is known, otherwise from the request. TTFT and response time are medians;
+token rates are token-weighted. A request counts as active while its harness
+shows it sent and unanswered and, when the pane reports a status, the agent is
+`working`; without a status, an unanswered request older than 10 minutes is
+treated as abandoned. Harnesses that record no per-response timing (Cursor,
+Antigravity, Hermes, Devin, Grok, Kilo) contribute nothing.
 
 `watchFiles` excludes usage-history and notification-state files. A folder event
 alone is not evidence that an input file changed: compare that exact file's

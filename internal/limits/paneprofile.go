@@ -40,7 +40,7 @@ type HarnessPaneProviderResolver struct {
 // for a known agent without profile attribution.
 func (r HarnessPaneProviderResolver) Resolve(pane OpenPaneSnapshot) (string, providercontract.PaneProfileMatch) {
 	if scope, ok := r.scopes[pane.Agent]; ok {
-		return scope.resolver.Resolve(paneBillingInput(pane))
+		return scope.resolver.Resolve(paneResolveInput(pane))
 	}
 	if id, ok := defaultPaneProviderResolver(pane); ok {
 		return id, providercontract.PaneProfileResolved

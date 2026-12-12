@@ -34,6 +34,10 @@ func paneSnapshot(paneID string, pane herdrcli.PaneInfo) limits.OpenPaneSnapshot
 	}
 	if pane.AgentSession != nil {
 		snapshot.SessionID = &pane.AgentSession.Value
+		snapshot.SessionKind = pane.AgentSession.Kind
+	}
+	if pane.AgentStatus != nil {
+		snapshot.Status = *pane.AgentStatus
 	}
 	return snapshot
 }

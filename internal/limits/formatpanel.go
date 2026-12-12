@@ -39,6 +39,9 @@ type PanelLayout struct {
 	// LowCachePanes are the only prompt-cache details shown in Agent Usage.
 	// The collector includes only red-band (<50%) session hit rates.
 	LowCachePanes []LowCachePane
+	// Throughput is the open panes' live token throughput, rendered as the
+	// last block; nil hides it.
+	Throughput *ThroughputSummary
 }
 
 // LowCachePane identifies an open pane whose session-cumulative cache hit rate
@@ -483,7 +486,7 @@ func FormatUsagePanel(providers []ProviderLimits, apiUsage []APIProviderUsage, n
 	footerText := fittingFooter(timeStr, layout.Columns-1)
 	footer := bar.Dim(footerText, layout.Color)
 	warning := lowCacheWarningLine(layout.LowCachePanes, layout)
-	if len(providers) == 0 && len(apiUsage) == 0 {
+	if len(providers) == 0 && len(apiUsage) == 0 && layout.Throughput == nil {
 		empty := layout.EmptyMessage
 		if empty == "" {
 			empty = "(no usage data yet)"
@@ -500,6 +503,9 @@ func FormatUsagePanel(providers []ProviderLimits, apiUsage []APIProviderUsage, n
 	blocks = append(blocks, buildProviderBlocks(providers, layout, nowMs)...)
 	for _, p := range apiUsage {
 		blocks = append(blocks, apiBlock(p, layout))
+	}
+	if layout.Throughput != nil {
+		blocks = append(blocks, throughputBlock(*layout.Throughput, layout))
 	}
 
 	warningRows := 0

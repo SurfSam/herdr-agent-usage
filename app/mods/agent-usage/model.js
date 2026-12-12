@@ -61,7 +61,8 @@ export function openPanes(agents, panes) {
     // the tab is unnamed); usagebar adds the short terminal address only to
     // tell two panes of one tab apart.
     const label = /^\d+$/.test(a.tab_name ?? "") ? `${a.space_name} ${a.tab_name}` : a.tab_name || a.space_name;
-    return { paneId: a.address, agent: AGENT_IDS[key] ?? key, label, cwd: byPane.get(a.pane)?.cwd ?? null };
+    // status (working/blocked/idle/done) tells usagebar which requests are really in flight.
+    return { paneId: a.address, agent: AGENT_IDS[key] ?? key, label, cwd: byPane.get(a.pane)?.cwd ?? null, status: a.status ?? null };
   }).filter((p) => p.agent);
 }
 
@@ -135,6 +136,39 @@ export function compactName(p, g) {
 
 // What the compact view says for an account with no window.
 export const compactPlaceholder = (p) => (p.status === "needs-login" ? `run ${p.action}` : p.status === "no-data" ? "no usage yet" : "no data");
+
+// "446" -> "446 tok/s"; the report's "—" (not recorded) stays bare.
+const rateText = (rate) => (rate === "—" ? rate : `${rate} tok/s`);
+
+// The throughput section as display data, or null when the report has none.
+// Go precomputes every figure's text; this only arranges it. `bars` are the
+// token buckets scaled to the busiest one (0-1), oldest first.
+export function throughputView(report) {
+  const tp = report?.throughput;
+  if (!tp) return null;
+  const peak = Math.max(0, ...tp.buckets);
+  const text = tp.text;
+  return {
+    meta: `last ${tp.tag} · ${text.requests}`,
+    active: tp.active > 0 ? `● ${tp.active} active` : "idle",
+    activeCount: tp.active,
+    tiles: [
+      { label: "TTFT", value: text.ttft },
+      { label: "Output", value: rateText(text.outputRate) },
+      { label: "Input", value: rateText(text.inputRate) },
+      { label: "Response", value: text.response },
+    ],
+    bars: tp.buckets.map((b) => (peak > 0 ? b / peak : 0)),
+    tokens: `${text.outputTokens} out · ${text.inputTokens} in`,
+    span: `${tp.tag} · ${tp.bucketMinutes}m bars`,
+    models: tp.models.map((m) => ({
+      model: m.model, ttft: m.text.ttft, rate: m.text.outputRate, response: m.text.response, out: m.text.outputTokens,
+    })),
+    activeLine: tp.activeByAgent.map((a) => `${a.agent} ${a.count}`).join(" · "),
+    // The compact row: TTFT · output speed · response time · tokens out.
+    compact: tp.requests > 0 ? [text.ttft, `${text.outputRate}/s`, text.response, text.outputTokens].join(" · ") : "",
+  };
+}
 
 export const lowCacheText = (report) =>
   "⚠ low cache performance: " + (report?.lowCachePanes ?? []).map((p) => `${p.label} ${p.hitPercent.toFixed(1)}%`).join(", ");

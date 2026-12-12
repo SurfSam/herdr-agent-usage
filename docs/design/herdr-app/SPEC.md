@@ -62,6 +62,7 @@ status. `--quotas-only` is not used by the panel.
 | Freshness and source | `statusLine cache · updated 1m ago` | `source` and `fetchedAtMs` |
 | Stale | window rows at 45% opacity, yellow freshness text | `status = "stale"` and `staleMinutes`, not note-text matching |
 | Needs action | a callout: token expired — `run grok login` | `status = "needs-login"`, with `note`; backtick-delimited commands render as code. Other failure notes remain unboxed |
+| Throughput | `Throughput · last 1h · 14 reqs   ● 2 active`, tiles `TTFT 1.2s · Output 446 tok/s · Input 12k tok/s · Response 3.2s`, 5-minute output bars, model rows | `throughput`: `text.*` for every figure, `buckets` for the bars, `models[].text`, `activeByAgent` |
 | Empty | "No agent panes open" | Report `emptyMessage`, or a local loading/error title before a report exists |
 | Footer | `Updated 21:22 · every 15s` + **Refresh r** | The visible refresh cadence and focused `on_key_down` handler |
 
@@ -98,6 +99,8 @@ uses for + and −. They follow light and dark themes.
 - A header toggle (**Compact | Full**) switches to the plugin's existing compact tier
   (`compactLine`): one line per account, with the icon, `Provider account`, and each window as
   `tag ▬ N%`, plus `⚠` when a run-out warning exists.
+- The throughput section folds to one row the same way: icon, `Throughput`,
+  `● N` while requests are in flight, then `TTFT · tok/s · response · tokens`.
 - Useful when the panel is short or the user keeps it open beside a narrow terminal.
 
 ## 3. Toasts

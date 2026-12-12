@@ -41,6 +41,9 @@ type CollectReport struct {
 	Providers     []ProviderReport    `json:"providers"`
 	APIUsage      []APIUsageReport    `json:"apiUsage"`
 	LowCachePanes []LowCachePaneEntry `json:"lowCachePanes"`
+	// Throughput is the open panes' live token throughput; null when no
+	// open pane's harness reported a response in the window.
+	Throughput *ThroughputReport `json:"throughput"`
 	// WatchDirs are Codex session trees (see WatchDirs). WatchFiles are the
 	// exact Claude statusLine cache paths (see WatchFiles).
 	WatchDirs  []string `json:"watchDirs"`
@@ -156,11 +159,63 @@ type LowCachePaneEntry struct {
 	HitPercent float64 `json:"hitPercent"`
 }
 
+// ThroughputReport is the throughput block with its display text
+// precomputed, so every renderer prints the same figures.
+type ThroughputReport struct {
+	WindowMinutes int    `json:"windowMinutes"`
+	Tag           string `json:"tag"`
+	ThroughputStatsEntry
+	Active        int                     `json:"active"`
+	ActiveByAgent []ThroughputActiveEntry `json:"activeByAgent"`
+	BucketMinutes int                     `json:"bucketMinutes"`
+	// Buckets are output tokens per bucket, oldest first; Sparkline draws them.
+	Buckets   []float64              `json:"buckets"`
+	Sparkline string                 `json:"sparkline"`
+	Models    []ThroughputModelEntry `json:"models"`
+}
+
+// ThroughputStatsEntry carries one response set's figures. Numbers are null
+// when no response recorded the needed stamps; Text then reads "—".
+type ThroughputStatsEntry struct {
+	Requests     int                 `json:"requests"`
+	TTFTMs       *float64            `json:"ttftMs"`
+	OutputRate   *float64            `json:"outputTokensPerSec"`
+	InputRate    *float64            `json:"inputTokensPerSec"`
+	ResponseMs   *float64            `json:"responseMs"`
+	OutputTokens float64             `json:"outputTokens"`
+	InputTokens  float64             `json:"inputTokens"`
+	Text         ThroughputStatsText `json:"text"`
+}
+
+// ThroughputStatsText is ThroughputStatsEntry as the text pane prints it.
+type ThroughputStatsText struct {
+	TTFT         string `json:"ttft"`
+	OutputRate   string `json:"outputRate"`
+	InputRate    string `json:"inputRate"`
+	Response     string `json:"response"`
+	OutputTokens string `json:"outputTokens"`
+	InputTokens  string `json:"inputTokens"`
+	Requests     string `json:"requests"`
+}
+
+// ThroughputModelEntry is one model's row.
+type ThroughputModelEntry struct {
+	Model string `json:"model"`
+	ThroughputStatsEntry
+}
+
+// ThroughputActiveEntry counts one agent's in-flight requests.
+type ThroughputActiveEntry struct {
+	Agent string `json:"agent"`
+	Count int    `json:"count"`
+}
+
 // CollectReportInput is everything one report is built from.
 type CollectReportInput struct {
 	Providers     []ProviderLimits
 	APIUsage      []APIProviderUsage
 	LowCachePanes []LowCachePane
+	Throughput    *ThroughputSummary
 	WatchDirs     []string
 	WatchFiles    []string
 	Filter        CollectFilter
@@ -196,7 +251,52 @@ func BuildCollectReport(in CollectReportInput) CollectReport {
 	for _, pane := range in.LowCachePanes {
 		report.LowCachePanes = append(report.LowCachePanes, LowCachePaneEntry(pane))
 	}
+	if in.Throughput != nil {
+		report.Throughput = throughputReport(*in.Throughput)
+	}
 	return report
+}
+
+func throughputReport(s ThroughputSummary) *ThroughputReport {
+	out := &ThroughputReport{
+		WindowMinutes:        s.WindowMinutes,
+		Tag:                  throughputTag(s.WindowMinutes),
+		ThroughputStatsEntry: throughputStatsEntry(s.ThroughputStats),
+		Active:               s.Active,
+		ActiveByAgent:        make([]ThroughputActiveEntry, 0, len(s.ActiveByAgent)),
+		BucketMinutes:        s.BucketMinutes,
+		Buckets:              append([]float64{}, s.Buckets...),
+		Sparkline:            sparkline(s.Buckets),
+		Models:               make([]ThroughputModelEntry, 0, len(s.Models)),
+	}
+	for _, a := range s.ActiveByAgent {
+		out.ActiveByAgent = append(out.ActiveByAgent, ThroughputActiveEntry(a))
+	}
+	for _, m := range s.Models {
+		out.Models = append(out.Models, ThroughputModelEntry{Model: m.Model, ThroughputStatsEntry: throughputStatsEntry(m.ThroughputStats)})
+	}
+	return out
+}
+
+func throughputStatsEntry(s ThroughputStats) ThroughputStatsEntry {
+	return ThroughputStatsEntry{
+		Requests:     s.Requests,
+		TTFTMs:       s.TTFTMs,
+		OutputRate:   s.OutputRate,
+		InputRate:    s.InputRate,
+		ResponseMs:   s.ResponseMs,
+		OutputTokens: s.OutputTokens,
+		InputTokens:  s.InputTokens,
+		Text: ThroughputStatsText{
+			TTFT:         formatLatency(s.TTFTMs),
+			OutputRate:   formatTokenRate(s.OutputRate),
+			InputRate:    formatTokenRate(s.InputRate),
+			Response:     formatLatency(s.ResponseMs),
+			OutputTokens: formatCompactTokens(s.OutputTokens),
+			InputTokens:  formatCompactTokens(s.InputTokens),
+			Requests:     requestsText(s.Requests),
+		},
+	}
 }
 
 // emptyMessageFor is the text panel's empty-list wording for each filter.

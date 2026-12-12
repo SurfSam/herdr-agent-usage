@@ -18,7 +18,13 @@ type OpenPaneSnapshot struct {
 	Agent     string
 	Label     string
 	SessionID *string
-	Cwd       *string
+	// SessionKind is herdr's agent_session kind for SessionID ("id" or
+	// "path"); empty when the host did not report one.
+	SessionKind string
+	Cwd         *string
+	// Status is the agent status the host reports ("working", "blocked",
+	// "idle", "done"), or empty when unknown.
+	Status string
 }
 
 // agentToProvider maps a herdr pane agent id to ProviderLimits.providerId.
@@ -152,11 +158,13 @@ func AttachPaneActivity(
 // caller's own pane list stands in for the herdr pane query, so a host other
 // than herdr (herdr-app) can drive the open-panes filter and pane shares.
 type openPaneWire struct {
-	PaneID    string  `json:"paneId"`
-	Agent     string  `json:"agent"`
-	Label     string  `json:"label"`
-	SessionID *string `json:"sessionId"`
-	Cwd       *string `json:"cwd"`
+	PaneID      string  `json:"paneId"`
+	Agent       string  `json:"agent"`
+	Label       string  `json:"label"`
+	SessionID   *string `json:"sessionId"`
+	SessionKind string  `json:"sessionKind"`
+	Cwd         *string `json:"cwd"`
+	Status      string  `json:"status"`
 }
 
 // ParseOpenPanesJSON decodes a JSON array of {paneId, agent, label?,
@@ -181,7 +189,10 @@ func ParseOpenPanesJSON(raw []byte) ([]OpenPaneSnapshot, error) {
 		if label == "" {
 			label = p.Agent
 		}
-		snaps = append(snaps, OpenPaneSnapshot{PaneID: p.PaneID, Agent: p.Agent, Label: label, SessionID: p.SessionID, Cwd: p.Cwd})
+		snaps = append(snaps, OpenPaneSnapshot{
+			PaneID: p.PaneID, Agent: p.Agent, Label: label,
+			SessionID: p.SessionID, SessionKind: p.SessionKind, Cwd: p.Cwd, Status: p.Status,
+		})
 	}
 	return snaps, nil
 }

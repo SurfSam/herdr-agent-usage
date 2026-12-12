@@ -69,6 +69,18 @@ type SessionBillingProvider interface {
 	ResolveSessionBilling(input UsageResolveInput) (billing core.SessionBilling, ok bool)
 }
 
+// ResponseTimingProvider is implemented by providers whose harness records
+// when each model response was requested, started streaming, and completed.
+// The provider translates its own transcript or store into the shared
+// core.ResponseTiming; shared layers derive every throughput figure from it.
+//
+// sinceMs bounds the read: responses that completed before it may be
+// omitted. Responses still in flight are always included, in any order.
+type ResponseTimingProvider interface {
+	UsageProvider
+	ResolveResponseTimings(input UsageResolveInput, sinceMs int64) []core.ResponseTiming
+}
+
 // FuncProvider is a function-backed UsageProvider.
 type FuncProvider struct {
 	ID   string

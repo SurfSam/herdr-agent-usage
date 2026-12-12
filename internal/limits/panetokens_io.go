@@ -408,11 +408,17 @@ func cwdStr(pane OpenPaneSnapshot) string {
 	return *pane.Cwd
 }
 
-// paneBillingInput adapts one open pane for the provider's usage and attribution contracts.
-func paneBillingInput(pane OpenPaneSnapshot) providercontract.UsageResolveInput {
+// paneResolveInput adapts one open pane for the provider's usage, attribution
+// and timing contracts. A session without a reported kind is an id, the kind
+// every host sends.
+func paneResolveInput(pane OpenPaneSnapshot) providercontract.UsageResolveInput {
 	var session *providercontract.AgentSession
 	if pane.SessionID != nil {
-		session = &providercontract.AgentSession{Kind: "id", Value: *pane.SessionID}
+		kind := pane.SessionKind
+		if kind == "" {
+			kind = "id"
+		}
+		session = &providercontract.AgentSession{Kind: kind, Value: *pane.SessionID}
 	}
 	return providercontract.UsageResolveInput{Session: session, Cwd: pane.Cwd, PaneID: &pane.PaneID}
 }

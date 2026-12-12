@@ -59,6 +59,13 @@ const (
 	// moment it exists. Currently Devin, whose plan overage is still
 	// subscription-class spend.
 	CapSubscriptionOnly
+	// CapResponseTimings means the provider implements
+	// provider.ResponseTimingProvider: its harness records per-response
+	// request/completion times, so its panes feed the throughput display.
+	// It is orthogonal to the partition above. Declaring it without
+	// implementing the contract (or the reverse) fails
+	// TestRegistrations_ResponseTimingsMatchContract.
+	CapResponseTimings
 )
 
 // Registration pairs one provider with its declared capabilities.
@@ -80,16 +87,16 @@ func (r Registration) Has(cap Capability) bool {
 // exhaustiveness test (see internal/limits/provider_contract_test.go).
 var Registrations = []Registration{
 	{antigravity.Provider, []Capability{CapOwnsSubscriptionQuota}},
-	{claude.Provider, []Capability{CapOwnsSubscriptionQuota}},
-	{codex.Provider, []Capability{CapOwnsSubscriptionQuota}},
+	{claude.Provider, []Capability{CapOwnsSubscriptionQuota, CapResponseTimings}},
+	{codex.Provider, []Capability{CapOwnsSubscriptionQuota, CapResponseTimings}},
 	{cursor.Provider, []Capability{CapContextOnly}},
 	{devin.Provider, []Capability{CapOwnsSubscriptionQuota, CapSubscriptionOnly}},
 	{grok.Provider, []Capability{CapOwnsSubscriptionQuota}},
 	{hermes.Provider, []Capability{CapContextOnly}},
 	{kilo.Provider, []Capability{CapOwnsSubscriptionQuota}},
-	{omp.Provider, []Capability{CapRoutesToCollector}},
-	{omp.PiProvider, []Capability{CapRoutesToCollector}},
-	{opencode.Provider, []Capability{CapOwnsSubscriptionQuota}},
+	{omp.Provider, []Capability{CapRoutesToCollector, CapResponseTimings}},
+	{omp.PiProvider, []Capability{CapRoutesToCollector, CapResponseTimings}},
+	{opencode.Provider, []Capability{CapOwnsSubscriptionQuota, CapResponseTimings}},
 }
 
 // All registered providers.

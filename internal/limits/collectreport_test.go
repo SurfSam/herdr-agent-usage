@@ -51,7 +51,7 @@ func TestBuildCollectReport_PinsTheV1FieldNames(t *testing.T) {
 		got  []string
 		want []string
 	}{
-		{"document", keysOf(doc), []string{"apiUsage", "emptyMessage", "filter", "generatedAtMs", "limitPercent", "lowCachePanes", "providers", "version", "watchDirs", "watchFiles"}},
+		{"document", keysOf(doc), []string{"apiUsage", "emptyMessage", "filter", "generatedAtMs", "limitPercent", "lowCachePanes", "providers", "throughput", "version", "watchDirs", "watchFiles"}},
 		{"provider", keysOf(provider), []string{"account", "accountLabel", "action", "configured", "family", "fetchedAtMs", "groupLabel", "home", "identity", "inUse", "label", "note", "paneActivity", "planType", "profileId", "profileLabel", "providerId", "sameAccountAs", "source", "staleMinutes", "status", "windows"}},
 		{"window", keysOf(window), []string{"band", "barFill", "displayPercent", "remainingPercent", "resetIn", "resetsAt", "runOut", "slot", "tag", "usedPercentage", "windowMinutes"}},
 		{"runOut", keysOf(window["runOut"]), []string{"emptyBeforeReset", "minutesToEmpty", "text"}},
@@ -136,8 +136,8 @@ func TestBuildCollectReport_EmptyInputHasEmptyListsNotNull(t *testing.T) {
 
 func TestParseOpenPanesJSON(t *testing.T) {
 	snaps, err := ParseOpenPanesJSON([]byte(`[
-		{"paneId":"p1","agent":"claude","label":"api","cwd":"/repo"},
-		{"paneId":"p2","agent":"codex"},
+		{"paneId":"p1","agent":"claude","label":"api","cwd":"/repo","status":"working"},
+		{"paneId":"p2","agent":"codex","sessionId":"/s/x.jsonl","sessionKind":"path","status":null},
 		{"paneId":"p3","agent":""}
 	]`))
 	if err != nil {
@@ -151,6 +151,9 @@ func TestParseOpenPanesJSON(t *testing.T) {
 	}
 	if snaps[1].Label != "codex" {
 		t.Fatalf("a missing label must fall back to the agent id, got %q", snaps[1].Label)
+	}
+	if snaps[0].Status != "working" || snaps[1].Status != "" || snaps[1].SessionKind != "path" {
+		t.Fatalf("status/sessionKind = %q/%q, %q/%q", snaps[0].Status, snaps[0].SessionKind, snaps[1].Status, snaps[1].SessionKind)
 	}
 	if _, err := ParseOpenPanesJSON([]byte(`{"not":"a list"}`)); err == nil {
 		t.Fatal("want an error for a non-array")

@@ -2,6 +2,7 @@ package fsutil
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -159,6 +160,64 @@ func TestReadFirstLineErrors(t *testing.T) {
 		got, err := ReadFirstLine(path, 1024)
 		if !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("ReadFirstLine = %q, error %v; want os.ErrNotExist", got, err)
+		}
+	})
+}
+
+// numberedLines builds n lines of varying width ("line-0007 xxx…") so a
+// multi-chunk file puts chunk boundaries inside lines.
+func numberedLines(n int) []string {
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("line-%04d:%s", i, strings.Repeat("x", (i*37)%900))
+	}
+	return lines
+}
+
+func TestReadTailLinesUntil(t *testing.T) {
+	// ~1.2 MB: several backward chunks, with boundaries falling mid-line.
+	all := numberedLines(2600)
+	path := writeTailFixture(t, "\n"+strings.Join(all, "\r\n")+"\n\n")
+	never := func(string) bool { return false }
+
+	t.Run("whole file in order without blank lines or CR", func(t *testing.T) {
+		got, err := ReadTailLinesUntil(path, 1<<30, never)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, all) {
+			t.Fatalf("got %d lines, want %d; first %q last %q", len(got), len(all), preview(got[0]), preview(got[len(got)-1]))
+		}
+	})
+
+	t.Run("stop excludes the matching line and everything older", func(t *testing.T) {
+		got, err := ReadTailLinesUntil(path, 1<<30, func(line string) bool {
+			return strings.HasPrefix(line, "line-1200:")
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, all[1201:]) {
+			t.Fatalf("got %d lines starting %q, want %d starting %q", len(got), preview(got[0]), len(all)-1201, preview(all[1201]))
+		}
+	})
+
+	t.Run("byte cap drops the partial line at the cut", func(t *testing.T) {
+		got, err := ReadTailLinesUntil(path, 300_000, never)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) == 0 || len(got) == len(all) {
+			t.Fatalf("cap returned %d lines", len(got))
+		}
+		if !slices.Equal(got, all[len(all)-len(got):]) {
+			t.Fatalf("capped read is not a suffix of whole lines: first %q", preview(got[0]))
+		}
+	})
+
+	t.Run("missing path errors", func(t *testing.T) {
+		if _, err := ReadTailLinesUntil(filepath.Join(t.TempDir(), "missing"), 1024, never); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("error = %v, want os.ErrNotExist", err)
 		}
 	})
 }

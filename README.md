@@ -162,6 +162,7 @@ herdr plugin action invoke usagebar.setup
 | **Sidebar limit colour bands** | Exactly one of `$limit_high` / `$limit_mid` / `$limit_low` is set, chosen by the tightest window: ≥50% left uses the default colour, 50%→25% yellow, <25% red. For per-number colours, `$limit_5h_*`, `$limit_7d_*`, and `$limit_30d_*` carry one window each |
 | **Sidebar `$provider` row** | Subscription provider (`opencode-go`, `grok`, `claude`, …) on a subscription pane, or the backend actually billed on a pay-as-you-go pane (`deepseek`). The adjacent burn total is scoped to that same backend in the pane's session |
 | **Agent Usage pane** | One block per billing provider, independent of harness. Subscription providers show plan windows and cross-harness pane activity. Pay-as-you-go backends show one merged 24h / 7d / 30d block, model breakdown, and pane share even when multiple harnesses use the same backend. Prompt-cache data stays sidebar-only, except red-band panes (<50% session hit rate), which produce a `⚠ low cache performance` warning |
+| **Throughput block** | Live token throughput of the open agent panes over the last hour, as the last block of the Agent Usage pane ([details](#token-throughput)) |
 | **Toasts** (optional) | Remaining-limit warnings at configured thresholds (default 50 / 20 / 10 / 5 % left) |
 
 For Claude Code, the context meter uses the window size reported by the
@@ -190,6 +191,50 @@ temporarily missing.
 | Kilo Code | Yes | Yes | Context from the session store's `step-finish` parts; Kilo Pass monthly credit window from the account's own allowance, authenticated with the gateway login in `auth.json`. Kilo publishes no 5h/7d bucket, so those stay empty. Without a Kilo Pass the account pays from a shared credit balance, which Kilo reports without a limit — that shows as a balance note, never a fabricated percentage. A Kilo pane running on OpenCode Go routes to that account's windows. See [docs/kilo-contract.md](docs/kilo-contract.md) |
 | Pi coding agent | Yes | Yes | Session jsonl plus `~/.pi/agent/auth.json`; context windows come from Pi's `models-store.json` / `models.json`, and session trees plus compaction boundaries are respected. Uses the same recognized OAuth/subscription routes and pay-as-you-go rules as OMP |
 | Devin | Yes | Yes | Context occupancy from the newest request's `context_input_tokens` in `cli/sessions.db` (no local context-limit catalog, so the count has no denominator); daily and weekly plan-quota windows from the seat-status call Devin's own tooling makes, authenticated with the CLI login in `credentials.toml`. A non-zero extra-usage balance shows as a note, never a bar. Session-wide token aggregates are deliberately not read — the store grows to tens of GB and per-request dedup would parse every node — so `$cache_*` shows the newest request's rate and the limits pane shows no token-share row. See [docs/devin-contract.md](docs/devin-contract.md) |
+
+### Token throughput
+
+The Agent Usage pane ends with a **Throughput** block built from the open
+panes' own transcripts, refreshed with the pane:
+
+```text
+Throughput · 1h · 48 reqs   ● 2 active
+  TTFT        out tok/s   in tok/s    response
+  2.9s        124         31k         8.7s
+  tokens      ▁▄▃██▅▂  44k out · 4.5M in
+  model                          TTFT  tok/s   resp    out
+  claude-opus-5-5                3.2s    110   9.5s    41k
+  gpt-5.6-sol                   800ms    310   2.2s   2.6k
+  active  claude 1 · codex 1
+```
+
+- **TTFT**: median time from request to first output token.
+- **out tok/s**: output tokens divided by generation time (from the first
+  token when recorded, otherwise from the request), token-weighted.
+- **in tok/s**: prompt tokens (cached included) divided by TTFT; shown only
+  where TTFT is measurable.
+- **response**: median request-to-completion time.
+- **active**: requests sent and not yet answered, per agent. With a pane
+  status from Herdr, only `working` agents count.
+- **tokens**: output tokens per 5-minute bar, with hour totals.
+
+Like the rest of the pane it steps down with the pane height: the full block,
+then without the model table, then one line
+(`Throughput ● 2  2.9s · 124/s · 8.7s · 44k`). Narrow panes switch the tiles
+to short labels (`TTFT out/s in/s resp`). The herdr-app panel shows
+the same figures in its **Full | Compact** views.
+
+| Agent | Throughput source | TTFT |
+| --- | --- | --- |
+| OMP / Pi | assistant message `timestamp` / `ttft` / `duration` / `completedAt` | OMP: yes; stock Pi: when recorded |
+| Claude Code | `api-request` markers (or the triggering entry) and per-block stamps | Thinking-first responses (`thinkingDurationMs`) |
+| Codex | Tool output / turn start to `token_count` | First response of a turn (`time_to_first_token_ms`) |
+| OpenCode | Assistant message `time.created` / `time.completed` | First text or reasoning part |
+
+Cursor, Antigravity, Hermes, Devin, Grok and Kilo record no per-response
+timing locally and contribute nothing. Sessions are read from each harness's
+default location; non-default Claude, Codex and OpenCode profiles are not
+read for throughput yet.
 
 Percentages in the limits pane default to **remaining** (`% left`). Higher is safer.
 Set `[ui] limit_percent = "used"` to show consumption instead; the bar fills as

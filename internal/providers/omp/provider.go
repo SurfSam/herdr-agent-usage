@@ -14,21 +14,44 @@ import (
 	"github.com/senna-lang/herdr-agent-usage/internal/provider"
 )
 
+// sessionProvider is an open-transcript provider that also reports response
+// timings, which OMP and Pi both record per assistant message.
+type sessionProvider struct {
+	provider.FuncOpenTranscriptProvider
+	timings func(input provider.UsageResolveInput, sinceMs int64) []core.ResponseTiming
+}
+
+func (p sessionProvider) ResolveResponseTimings(input provider.UsageResolveInput, sinceMs int64) []core.ResponseTiming {
+	return p.timings(input, sinceMs)
+}
+
 // Provider is the OMP UsageProvider (Herdr agent id "omp").
-var Provider = provider.FuncOpenTranscriptProvider{
-	FuncProvider: provider.FuncProvider{ID: "omp", Func: resolveOMPUsage},
-	OpenTranscriptFunc: func(paths []string) *core.ContextUsage {
-		return ResolveUsageForPath(openTranscriptIn(paths, ompSessionsRoot()))
+var Provider = sessionProvider{
+	FuncOpenTranscriptProvider: provider.FuncOpenTranscriptProvider{
+		FuncProvider: provider.FuncProvider{ID: "omp", Func: resolveOMPUsage},
+		OpenTranscriptFunc: func(paths []string) *core.ContextUsage {
+			return ResolveUsageForPath(openTranscriptIn(paths, ompSessionsRoot()))
+		},
 	},
+	timings: resolveOMPTimings,
 }
 
 // PiProvider is the stock Pi coding agent UsageProvider (Herdr agent id "pi").
-var PiProvider = provider.FuncOpenTranscriptProvider{
-	FuncProvider: provider.FuncProvider{ID: "pi", Func: resolvePiUsage},
-	OpenTranscriptFunc: func(paths []string) *core.ContextUsage {
-		return ResolvePiUsageForPath(openTranscriptIn(paths, piSessionsRoot()))
+var PiProvider = sessionProvider{
+	FuncOpenTranscriptProvider: provider.FuncOpenTranscriptProvider{
+		FuncProvider: provider.FuncProvider{ID: "pi", Func: resolvePiUsage},
+		OpenTranscriptFunc: func(paths []string) *core.ContextUsage {
+			return ResolvePiUsageForPath(openTranscriptIn(paths, piSessionsRoot()))
+		},
 	},
+	timings: resolvePiTimings,
 }
+
+var (
+	_ provider.ResponseTimingProvider      = Provider
+	_ provider.ResponseTimingProvider      = PiProvider
+	_ provider.OpenTranscriptUsageProvider = Provider
+)
 
 func openTranscriptIn(paths []string, root string) string {
 	if !filepath.IsAbs(root) {

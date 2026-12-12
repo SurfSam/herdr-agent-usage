@@ -77,34 +77,34 @@ func ResolveUsageForOpenCode(sessionID, cwd *string) *core.ContextUsage {
 	}
 	defer db.Close()
 
+	id := resolveSessionID(db, sessionID, cwd)
+	if id == "" {
+		return nil
+	}
+	return usageForSessionID(db, id)
+}
+
+// resolveSessionID picks the explicit session id when it exists, else the
+// newest session matching cwd. Returns "" when nothing resolves.
+func resolveSessionID(db *sql.DB, sessionID, cwd *string) string {
 	id := ""
 	if sessionID != nil {
 		id = *sessionID
 	}
 	if id == "" {
 		if cwd == nil || *cwd == "" {
-			return nil
+			return ""
 		}
-		id = resolveSessionIDByCwd(db, *cwd)
+		return resolveSessionIDByCwd(db, *cwd)
 	}
-	if id == "" {
-		return nil
-	}
-
 	var ok int
-	err = db.QueryRow(`SELECT 1 AS ok FROM session WHERE id = ? LIMIT 1`, id).Scan(&ok)
-	if err != nil {
+	if err := db.QueryRow(`SELECT 1 AS ok FROM session WHERE id = ? LIMIT 1`, id).Scan(&ok); err != nil {
 		if cwd != nil && *cwd != "" {
-			id = resolveSessionIDByCwd(db, *cwd)
-			if id == "" {
-				return nil
-			}
-		} else {
-			return nil
+			return resolveSessionIDByCwd(db, *cwd)
 		}
+		return ""
 	}
-
-	return usageForSessionID(db, id)
+	return id
 }
 
 // ResolveUsageForOpenCodeIn resolves context usage from one configured data

@@ -5,7 +5,7 @@ import {
   FAMILIES, OPEN_COMMAND, bandColors, fillWidth, emptyTitle, clock, tilde, sourceText, ago, openPanes,
   groupAccounts, groupName, accountTitle, hint, percentWord, shareLine, noDataText, metaText, calloutParts,
   compactName, compactPlaceholder, lowCacheText, emptyStateTitle, footerText, errorText, toastNotifications,
-  usagebarCommand,
+  usagebarCommand, throughputView,
 } from "./model.js";
 
 const HOME = "/home/user-1";
@@ -73,16 +73,44 @@ test("clock is HH:MM", () => {
 test("openPanes maps herdr agents to --panes entries", () => {
   const agents = [
     { address: "a1", pane: 1, program: { key: "antigravity" }, tab_name: "api", space_name: "Project Alpha" },
-    { address: "a2", pane: 2, program: { key: "claude" }, tab_name: "3", space_name: "Project Alpha" },
+    { address: "a2", pane: 2, program: { key: "claude" }, tab_name: "3", space_name: "Project Alpha", status: "working" },
     { address: "a3", pane: 3, app: "codex", tab_name: "", space_name: "Project Beta" },
     { address: "a4", pane: 4, tab_name: "x", space_name: "y" },
   ];
   const panes = [{ pane: 2, cwd: "/work/alpha" }];
   assert.deepEqual(openPanes(agents, panes), [
-    { paneId: "a1", agent: "agy", label: "api", cwd: null },
-    { paneId: "a2", agent: "claude", label: "Project Alpha 3", cwd: "/work/alpha" },
-    { paneId: "a3", agent: "codex", label: "Project Beta", cwd: null },
+    { paneId: "a1", agent: "agy", label: "api", cwd: null, status: null },
+    { paneId: "a2", agent: "claude", label: "Project Alpha 3", cwd: "/work/alpha", status: "working" },
+    { paneId: "a3", agent: "codex", label: "Project Beta", cwd: null, status: null },
   ]);
+});
+
+test("throughputView arranges the report's throughput text", () => {
+  assert.equal(throughputView({ throughput: null }), null);
+  assert.equal(throughputView(null), null);
+  const stats = (over = {}) => ({
+    requests: 2,
+    text: { ttft: "800ms", outputRate: "446", inputRate: "—", response: "2.2s", outputTokens: "1.2k", inputTokens: "59k", requests: "2 reqs" },
+    ...over,
+  });
+  const view = throughputView({ throughput: {
+    tag: "1h", bucketMinutes: 5, buckets: [0, 300, 1200], active: 2,
+    activeByAgent: [{ agent: "claude", count: 1 }, { agent: "codex", count: 1 }],
+    ...stats(),
+    models: [{ model: "gpt-5.6-sol", ...stats() }],
+  } });
+  assert.equal(view.meta, "last 1h · 2 reqs");
+  assert.equal(view.active, "● 2 active");
+  assert.deepEqual(view.tiles.map((t) => t.value), ["800ms", "446 tok/s", "—", "2.2s"]);
+  assert.deepEqual(view.bars, [0, 0.25, 1]);
+  assert.equal(view.tokens, "1.2k out · 59k in");
+  assert.deepEqual(view.models, [{ model: "gpt-5.6-sol", ttft: "800ms", rate: "446", response: "2.2s", out: "1.2k" }]);
+  assert.equal(view.activeLine, "claude 1 · codex 1");
+  assert.equal(view.compact, "800ms · 446/s · 2.2s · 1.2k");
+
+  const idle = throughputView({ throughput: { tag: "1h", bucketMinutes: 5, buckets: [0, 0], active: 1, activeByAgent: [], models: [], ...stats({ requests: 0 }) } });
+  assert.deepEqual(idle.bars, [0, 0]);
+  assert.equal(idle.compact, "", "nothing completed yet: the compact row shows only the active count");
 });
 
 test("groupAccounts hides unused entries, folds shared accounts and groups by family", () => {

@@ -4,9 +4,82 @@
 package fsutil
 
 import (
+	"bytes"
 	"io"
 	"os"
+	"slices"
+	"strings"
 )
+
+// tailChunkBytes is the read size of ReadTailLinesUntil's backward scan.
+const tailChunkBytes = 256 * 1024
+
+// ReadTailLinesUntil reads path backwards and returns its trailing non-blank
+// lines in file order, trimmed. Scanning visits lines newest first and stops
+// at the first one for which stop reports true; that line and everything
+// before it are excluded. maxBytes caps how much is read: when the cap cuts
+// through a line, that partial line is dropped rather than returned.
+//
+// Unlike ReadLastNLines, the read is sized by content (a time cutoff, say)
+// instead of a fixed byte budget, so a long transcript costs only its tail.
+func ReadTailLinesUntil(path string, maxBytes int64, stop func(line string) bool) ([]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+
+	pos := st.Size()
+	budget := maxBytes
+	// carry holds the head of the oldest region read so far: the tail end of
+	// a line that starts in bytes not yet read.
+	var carry []byte
+	var newestFirst []string
+	for pos > 0 && budget > 0 {
+		n := min(int64(tailChunkBytes), pos, budget)
+		pos -= n
+		budget -= n
+		chunk := make([]byte, n, n+int64(len(carry)))
+		if _, err := f.ReadAt(chunk, pos); err != nil && err != io.EOF {
+			return nil, err
+		}
+		data := append(chunk, carry...)
+
+		// Before the start of the file, the first line in data may continue
+		// further back: hold it until the preceding chunk completes it.
+		start := 0
+		if pos > 0 {
+			cut := bytes.IndexByte(data, '\n')
+			if cut < 0 {
+				carry = data
+				continue
+			}
+			carry = data[:cut]
+			start = cut + 1
+		} else {
+			carry = nil
+		}
+
+		lines := bytes.Split(data[start:], []byte{'\n'})
+		for i := len(lines) - 1; i >= 0; i-- {
+			line := strings.TrimSpace(string(lines[i]))
+			if line == "" {
+				continue
+			}
+			if stop(line) {
+				slices.Reverse(newestFirst)
+				return newestFirst, nil
+			}
+			newestFirst = append(newestFirst, line)
+		}
+	}
+	slices.Reverse(newestFirst)
+	return newestFirst, nil
+}
 
 // ReadLastNLines reads up to maxBytes from the end of path and splits on newlines.
 func ReadLastNLines(path string, maxBytes int) ([]string, error) {

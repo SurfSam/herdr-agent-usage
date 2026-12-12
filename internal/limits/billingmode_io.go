@@ -352,7 +352,7 @@ func SessionBillingForPane(pane OpenPaneSnapshot) (core.SessionBilling, bool) {
 	if !ok {
 		return core.SessionBilling{}, false
 	}
-	return billing.ResolveSessionBilling(paneBillingInput(pane))
+	return billing.ResolveSessionBilling(paneResolveInput(pane))
 }
 
 // payAsYouGoBackendID names the backend of an already-classified

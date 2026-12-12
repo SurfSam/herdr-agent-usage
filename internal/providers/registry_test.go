@@ -3,7 +3,11 @@
  */
 package providers
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/senna-lang/herdr-agent-usage/internal/provider"
+)
 
 func TestFindProvider_Registered(t *testing.T) {
 	for _, id := range []string{"claude", "codex", "grok", "hermes", "omp", "pi", "opencode"} {
@@ -28,6 +32,20 @@ func TestRegistrations_EveryProviderHasACapability(t *testing.T) {
 	for _, r := range Registrations {
 		if len(r.Capabilities) == 0 {
 			t.Errorf("%s: registered with no declared capabilities", r.Provider.AgentID())
+		}
+	}
+}
+
+// TestRegistrations_ResponseTimingsMatchContract keeps the declared
+// throughput capability and the implemented contract in lockstep, so the
+// throughput collector (which type-asserts the contract) and anything that
+// reads the capability can never disagree about a provider.
+func TestRegistrations_ResponseTimingsMatchContract(t *testing.T) {
+	for _, r := range Registrations {
+		_, implements := r.Provider.(provider.ResponseTimingProvider)
+		if declared := r.Has(CapResponseTimings); declared != implements {
+			t.Errorf("%s: declares CapResponseTimings=%t but implements ResponseTimingProvider=%t",
+				r.Provider.AgentID(), declared, implements)
 		}
 	}
 }

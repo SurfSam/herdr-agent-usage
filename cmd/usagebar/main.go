@@ -141,7 +141,8 @@ Usage:
   usagebar setup [--write-toast]     Seed plugin config / show snippets
   usagebar collect [--all] [--quotas-only] [--format v1] [--panes JSON|-]
                                      Print limits as JSON; --all shows every allowed provider.
-                                     --quotas-only skips pane activity, API spend and cache diagnostics;
+                                     --quotas-only skips pane activity, API spend, throughput
+                                     and cache diagnostics;
                                      --format v1 prints the versioned contract
                                      (docs/collect-json-v1.md); --panes supplies
                                      the open agent panes instead of asking herdr
@@ -345,6 +346,7 @@ type panelSnapshot struct {
 	providers     []limits.ProviderLimits
 	apiUsage      []limits.APIProviderUsage
 	lowCachePanes []limits.LowCachePane
+	throughput    *limits.ThroughputSummary
 }
 
 // paneSource lists the open agent panes and whether the list is trustworthy.
@@ -383,6 +385,7 @@ func collectSnapshot(nowMs int64, activeOnly, includeActivity bool, listPanes pa
 		snap.lowCachePanes = update.CollectLowCachePanes(snaps)
 	}
 	snap.apiUsage = limits.CollectAPIProviderUsage(snaps, nowMs)
+	snap.throughput = limits.CollectThroughput(snaps, nowMs)
 	return snap
 }
 
@@ -438,8 +441,9 @@ func runLimitsPane(args []string, cfg setup.PluginConfig, configDir string) erro
 			layout.EmptyMessage = "(no agent panes open)"
 		}
 		layout.LowCachePanes = snap.lowCachePanes
-		if quotaMessage != "" && len(snap.apiUsage) != 0 {
-			// EmptyMessage is not rendered when there are PAYG blocks.
+		layout.Throughput = snap.throughput
+		if quotaMessage != "" && (len(snap.apiUsage) != 0 || snap.throughput != nil) {
+			// EmptyMessage is not rendered when there are PAYG or throughput blocks.
 			layout.Rows = max(1, layout.Rows-1)
 			return "  " + quotaMessage + "\n" + limits.FormatUsagePanel(snap.providers, snap.apiUsage, nowMs, layout)
 		}
@@ -872,9 +876,10 @@ func runCollectJSON(args []string, cfg setup.PluginConfig) {
 	if format == "" {
 		// Legacy debug shape: Go field names, unversioned. Kept as-is.
 		_ = enc.Encode(struct {
-			Providers []limits.ProviderLimits   `json:"providers"`
-			APIUsage  []limits.APIProviderUsage `json:"apiUsage,omitempty"`
-		}{snap.providers, snap.apiUsage})
+			Providers  []limits.ProviderLimits   `json:"providers"`
+			APIUsage   []limits.APIProviderUsage `json:"apiUsage,omitempty"`
+			Throughput *limits.ThroughputSummary `json:"throughput,omitempty"`
+		}{snap.providers, snap.apiUsage, snap.throughput})
 		return
 	}
 	filter := limits.CollectFilterAll
@@ -885,6 +890,7 @@ func runCollectJSON(args []string, cfg setup.PluginConfig) {
 		Providers:     snap.providers,
 		APIUsage:      snap.apiUsage,
 		LowCachePanes: snap.lowCachePanes,
+		Throughput:    snap.throughput,
 		WatchDirs:     opts.WatchDirs(),
 		WatchFiles:    limits.WatchFiles(),
 		Filter:        filter,

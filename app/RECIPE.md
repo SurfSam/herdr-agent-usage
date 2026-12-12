@@ -37,6 +37,11 @@ panel. The preview uses synthetic account data.
     command to run (`grok login`).
   - A `⚠ low cache performance` line when an open pane's prompt-cache hit rate
     is low.
+  - A **Throughput** section after the accounts: `last 1h · 14 reqs` and
+    `● 2 active` in the heading, four tiles (TTFT, Output and Input tok/s,
+    Response), a bar per 5 minutes of output tokens with the hour's totals, a
+    per-model table (TTFT, tok/s, resp, out) and the agents with requests in
+    flight. Compact folds it to one row: `Throughput ● 2  1.2s · 446/s · 3.2s · 24.5k`.
   - Footer, h40: `Updated 21:22 · every 15s`, a **Full | Compact** toggle and
     a **Refresh r** button.
 
@@ -142,6 +147,8 @@ panel. The preview uses synthetic account data.
   the TUI plugin or this app shows Claude's limit toasts. The README's
   herdr-app section describes the choice.
 - Pay-as-you-go API spend is in the report but has no section in this panel.
+- Throughput needs each pane's status; the panel passes herdr-app's agent
+  `status` in `--panes`, so only `working` agents count as active.
 
 ## Done when
 
