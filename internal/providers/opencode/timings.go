@@ -23,9 +23,10 @@ type TimingPartRow struct {
 }
 
 type timingMessageData struct {
-	Role    string `json:"role"`
-	ModelID string `json:"modelID"`
-	Time    struct {
+	Role       string `json:"role"`
+	ProviderID string `json:"providerID"`
+	ModelID    string `json:"modelID"`
+	Time       struct {
 		Created   int64 `json:"created"`
 		Completed int64 `json:"completed"`
 	} `json:"time"`
@@ -85,6 +86,7 @@ func ResponseTimingsFromRows(messages []TimingMessageRow, parts []TimingPartRow)
 		seen[m.ID] = true
 		t := core.ResponseTiming{
 			ID:           m.ID,
+			Provider:     d.ProviderID,
 			Model:        d.ModelID,
 			StartedMs:    d.Time.Created,
 			InputTokens:  d.Tokens.Input + d.Tokens.Cache.Read + d.Tokens.Cache.Write,

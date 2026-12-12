@@ -164,10 +164,19 @@ type LowCachePaneEntry struct {
 type ThroughputReport struct {
 	WindowMinutes int    `json:"windowMinutes"`
 	Tag           string `json:"tag"`
+	BucketMinutes int    `json:"bucketMinutes"`
+	// Requests and Active total the providers; RequestsText is "14 reqs".
+	Requests     int                       `json:"requests"`
+	RequestsText string                    `json:"requestsText"`
+	Active       int                       `json:"active"`
+	Providers    []ThroughputProviderEntry `json:"providers"`
+}
+
+// ThroughputProviderEntry is one API provider's section.
+type ThroughputProviderEntry struct {
+	Provider string `json:"provider"`
 	ThroughputStatsEntry
-	Active        int                     `json:"active"`
-	ActiveByAgent []ThroughputActiveEntry `json:"activeByAgent"`
-	BucketMinutes int                     `json:"bucketMinutes"`
+	Active int `json:"active"`
 	// Buckets are output tokens per bucket, oldest first; Sparkline draws them.
 	Buckets   []float64              `json:"buckets"`
 	Sparkline string                 `json:"sparkline"`
@@ -202,12 +211,6 @@ type ThroughputStatsText struct {
 type ThroughputModelEntry struct {
 	Model string `json:"model"`
 	ThroughputStatsEntry
-}
-
-// ThroughputActiveEntry counts one agent's in-flight requests.
-type ThroughputActiveEntry struct {
-	Agent string `json:"agent"`
-	Count int    `json:"count"`
 }
 
 // CollectReportInput is everything one report is built from.
@@ -259,21 +262,27 @@ func BuildCollectReport(in CollectReportInput) CollectReport {
 
 func throughputReport(s ThroughputSummary) *ThroughputReport {
 	out := &ThroughputReport{
-		WindowMinutes:        s.WindowMinutes,
-		Tag:                  throughputTag(s.WindowMinutes),
-		ThroughputStatsEntry: throughputStatsEntry(s.ThroughputStats),
-		Active:               s.Active,
-		ActiveByAgent:        make([]ThroughputActiveEntry, 0, len(s.ActiveByAgent)),
-		BucketMinutes:        s.BucketMinutes,
-		Buckets:              append([]float64{}, s.Buckets...),
-		Sparkline:            sparkline(s.Buckets),
-		Models:               make([]ThroughputModelEntry, 0, len(s.Models)),
+		WindowMinutes: s.WindowMinutes,
+		Tag:           throughputTag(s.WindowMinutes),
+		BucketMinutes: s.BucketMinutes,
+		Requests:      s.Requests,
+		RequestsText:  requestsText(s.Requests),
+		Active:        s.Active,
+		Providers:     make([]ThroughputProviderEntry, 0, len(s.Providers)),
 	}
-	for _, a := range s.ActiveByAgent {
-		out.ActiveByAgent = append(out.ActiveByAgent, ThroughputActiveEntry(a))
-	}
-	for _, m := range s.Models {
-		out.Models = append(out.Models, ThroughputModelEntry{Model: m.Model, ThroughputStatsEntry: throughputStatsEntry(m.ThroughputStats)})
+	for _, p := range s.Providers {
+		entry := ThroughputProviderEntry{
+			Provider:             p.Provider,
+			ThroughputStatsEntry: throughputStatsEntry(p.ThroughputStats),
+			Active:               p.Active,
+			Buckets:              p.Buckets,
+			Sparkline:            sparkline(p.Buckets),
+			Models:               make([]ThroughputModelEntry, 0, len(p.Models)),
+		}
+		for _, m := range p.Models {
+			entry.Models = append(entry.Models, ThroughputModelEntry{Model: m.Model, ThroughputStatsEntry: throughputStatsEntry(m.ThroughputStats)})
+		}
+		out.Providers = append(out.Providers, entry)
 	}
 	return out
 }

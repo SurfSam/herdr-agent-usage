@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/senna-lang/herdr-agent-usage/internal/core"
 	"github.com/senna-lang/herdr-agent-usage/internal/provider"
@@ -21,13 +22,19 @@ const (
 	tAssistantStop  = `{"type":"message","id":"a2","parentId":"r2","timestamp":"2026-12-11T14:40:06.000Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"provider":"anthropic","model":"claude-opus-5-5","usage":{"input":10,"output":50,"cacheRead":100,"cacheWrite":0,"totalTokens":160},"stopReason":"stop","timestamp":1797000003210,"responseId":"msg_2","duration":2000,"ttft":500,"completedAt":1797000005210}}`
 	// Side request bookkeeping; not a pane response.
 	tModelUsage = `{"type":"model_usage","id":"m1","timestamp":"2026-12-11T14:40:06.500Z","model":"claude-haiku","usage":{"input":5,"output":5}}`
+
+	// A task subagent's transcript head, on a gateway provider from models.yml.
+	tSubSession     = `{"type":"session","version":3,"id":"sub","timestamp":"2026-12-11T14:40:49.000Z","cwd":"/repo","forkTrigger":"task"}`
+	tSubModelChange = `{"type":"model_change","id":"mc","parentId":null,"timestamp":"2026-12-11T14:40:49.100Z","model":"sipgate/sipgate-coding-plus","resolvedModelIsFallback":false}`
+	tSubPrompt      = `{"type":"message","id":"su","parentId":"mc","timestamp":"2026-12-11T14:40:50.000Z","message":{"role":"user","content":[{"type":"text","text":"scout"}],"timestamp":1797000050000}}`
+	tSubReply       = `{"type":"message","id":"sa","parentId":"su","timestamp":"2026-12-11T14:40:51.000Z","message":{"role":"assistant","content":[{"type":"text","text":"found"}],"api":"anthropic-messages","provider":"sipgate","model":"sipgate-coding-plus","usage":{"input":5666,"output":149,"cacheRead":0,"cacheWrite":0},"stopReason":"stop","timestamp":1797000050100,"responseId":"msg_sub","duration":619,"ttft":323,"completedAt":1797000050719}}`
 )
 
 func TestResponseTimingsMapsCompletedResponses(t *testing.T) {
 	got := ResponseTimingsFromLines([]string{tUser, tAssistantTools, tResult1, tResult2, tAssistantStop, tModelUsage})
 	want := []core.ResponseTiming{
-		{ID: "msg_1", Model: "claude-opus-5-5", StartedMs: 1797000000010, FirstTokenMs: 1797000000953, CompletedMs: 1797000002977, InputTokens: 4 + 18716 + 20761, OutputTokens: 281},
-		{ID: "msg_2", Model: "claude-opus-5-5", StartedMs: 1797000003210, FirstTokenMs: 1797000003710, CompletedMs: 1797000005210, InputTokens: 110, OutputTokens: 50},
+		{ID: "msg_1", Provider: "anthropic", Model: "claude-opus-5-5", StartedMs: 1797000000010, FirstTokenMs: 1797000000953, CompletedMs: 1797000002977, InputTokens: 4 + 18716 + 20761, OutputTokens: 281},
+		{ID: "msg_2", Provider: "anthropic", Model: "claude-opus-5-5", StartedMs: 1797000003210, FirstTokenMs: 1797000003710, CompletedMs: 1797000005210, InputTokens: 110, OutputTokens: 50},
 	}
 	assertTimings(t, got, want)
 }
@@ -39,10 +46,18 @@ func TestResponseTimingsInFlightAfterUserPrompt(t *testing.T) {
 		t.Fatalf("got %d timings, want 3: %+v", len(got), got)
 	}
 	pending := got[2]
-	want := core.ResponseTiming{ID: "pending:u2", Model: "claude-opus-5-5", StartedMs: 1797000060000}
+	want := core.ResponseTiming{ID: "pending:u2", Provider: "anthropic", Model: "claude-opus-5-5", StartedMs: 1797000060000}
 	if pending != want || !pending.InFlight() {
 		t.Fatalf("pending = %+v, want %+v", pending, want)
 	}
+}
+
+// A subagent's first request is in flight before any reply names its
+// provider; the model_change selection at the head of its transcript does.
+func TestResponseTimingsInFlightTakesProviderFromModelChange(t *testing.T) {
+	got := ResponseTimingsFromLines([]string{tSubSession, tSubModelChange, tSubPrompt})
+	want := []core.ResponseTiming{{ID: "pending:su", Provider: "sipgate", Model: "sipgate-coding-plus", StartedMs: 1797000050000}}
+	assertTimings(t, got, want)
 }
 
 func TestResponseTimingsInFlightOnlyAfterLastToolResult(t *testing.T) {
@@ -56,7 +71,7 @@ func TestResponseTimingsInFlightOnlyAfterLastToolResult(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("got %+v, want completed + pending", got)
 	}
-	want := core.ResponseTiming{ID: "pending:r2", Model: "claude-opus-5-5", StartedMs: 1797000003200}
+	want := core.ResponseTiming{ID: "pending:r2", Provider: "anthropic", Model: "claude-opus-5-5", StartedMs: 1797000003200}
 	if got[1] != want {
 		t.Fatalf("pending = %+v, want %+v", got[1], want)
 	}
@@ -123,6 +138,47 @@ func TestOMPProviderResolvesTimingsFromTranscriptTail(t *testing.T) {
 	missing := provider.UsageResolveInput{Session: &provider.AgentSession{Kind: "path", Value: path + ".gone"}}
 	if got := Provider.ResolveResponseTimings(missing, 0); got != nil {
 		t.Fatalf("missing transcript: got %+v, want nil", got)
+	}
+}
+
+func TestOMPProviderAddsSubagentTranscripts(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel string, lines ...string) string {
+		path := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	const sinceMs = 1797000004000
+	session := write("s.jsonl", tUser, tAssistantTools, tResult1, tResult2, tAssistantStop)
+	// A subagent beside the session, and one it spawned in turn.
+	write(filepath.Join("s", "Scout.jsonl"), tSubSession, tSubModelChange, tSubPrompt, tSubReply)
+	write(filepath.Join("s", "Scout", "Nested.jsonl"), tSubSession, tSubModelChange, tSubPrompt)
+	// Last written before the lookback: never opened, though its reply's
+	// stamps would fall inside the window.
+	stale := write(filepath.Join("s", "Old.jsonl"), tSubSession, tSubModelChange, tSubPrompt, strings.Replace(tSubReply, "msg_sub", "msg_old", 1))
+	old := time.UnixMilli(sinceMs - timingLookbackMs - 60_000)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	got := Provider.ResolveResponseTimings(provider.UsageResolveInput{Session: &provider.AgentSession{Kind: "path", Value: session}}, sinceMs)
+	ids := map[string]string{}
+	for _, r := range got {
+		ids[r.ID] = r.Provider
+	}
+	want := map[string]string{"msg_2": "anthropic", "msg_sub": "sipgate", "pending:su": "sipgate"}
+	if len(ids) != len(want) || len(got) != 3 {
+		t.Fatalf("got %+v, want ids %v", got, want)
+	}
+	for id, p := range want {
+		if ids[id] != p {
+			t.Fatalf("got %+v, want ids %v", got, want)
+		}
 	}
 }
 

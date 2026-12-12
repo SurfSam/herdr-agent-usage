@@ -94,23 +94,31 @@ test("throughputView arranges the report's throughput text", () => {
     ...over,
   });
   const view = throughputView({ throughput: {
-    tag: "1h", bucketMinutes: 5, buckets: [0, 300, 1200], active: 2,
-    activeByAgent: [{ agent: "claude", count: 1 }, { agent: "codex", count: 1 }],
-    ...stats(),
-    models: [{ model: "gpt-5.6-sol", ...stats() }],
+    tag: "1h", bucketMinutes: 5, requests: 3, requestsText: "3 reqs", active: 2,
+    providers: [
+      { provider: "anthropic", buckets: [0, 300, 1200], active: 1, ...stats(),
+        models: [{ model: "claude-opus-5-5", ...stats() }, { model: "claude-haiku-4-5", ...stats() }] },
+      { provider: "sipgate", buckets: [0, 0, 40], active: 1, ...stats({ requests: 1 }), models: [{ model: "sipgate-coding-plus", ...stats() }] },
+      { provider: "openai", buckets: [0, 0], active: 0, ...stats({ requests: 0 }), models: [] },
+    ],
   } });
-  assert.equal(view.meta, "last 1h · 2 reqs");
+  assert.equal(view.meta, "last 1h · 3 reqs");
   assert.equal(view.active, "● 2 active");
-  assert.deepEqual(view.tiles.map((t) => t.value), ["800ms", "446 tok/s", "—", "2.2s"]);
-  assert.deepEqual(view.bars, [0, 0.25, 1]);
-  assert.equal(view.tokens, "1.2k out · 59k in");
-  assert.deepEqual(view.models, [{ model: "gpt-5.6-sol", ttft: "800ms", rate: "446", response: "2.2s", out: "1.2k" }]);
-  assert.equal(view.activeLine, "claude 1 · codex 1");
-  assert.equal(view.compact, "800ms · 446/s · 2.2s · 1.2k");
-
-  const idle = throughputView({ throughput: { tag: "1h", bucketMinutes: 5, buckets: [0, 0], active: 1, activeByAgent: [], models: [], ...stats({ requests: 0 }) } });
-  assert.deepEqual(idle.bars, [0, 0]);
-  assert.equal(idle.compact, "", "nothing completed yet: the compact row shows only the active count");
+  assert.equal(view.span, "1h · 5m bars");
+  const [anthropic, sipgate, openai] = view.providers;
+  assert.deepEqual(view.providers.map((p) => [p.name, p.active]), [["anthropic", "● 1 active"], ["sipgate", "● 1 active"], ["openai", "idle"]]);
+  assert.deepEqual(anthropic.tiles.map((t) => t.value), ["800ms", "446 tok/s", "—", "2.2s"]);
+  assert.deepEqual(anthropic.bars, [0, 0.25, 1]);
+  assert.equal(anthropic.tokens, "1.2k out · 59k in");
+  assert.equal(anthropic.meta, "2 reqs", "several models get a table, not a name in the heading");
+  assert.deepEqual(anthropic.models.map((m) => m.model), ["claude-opus-5-5", "claude-haiku-4-5"]);
+  assert.deepEqual(anthropic.models[0], { model: "claude-opus-5-5", ttft: "800ms", rate: "446", response: "2.2s", out: "1.2k" });
+  assert.equal(anthropic.compact, "800ms · 446/s · 2.2s · 1.2k");
+  assert.equal(sipgate.meta, "sipgate-coding-plus · 2 reqs", "a single model is named in the heading");
+  assert.deepEqual(sipgate.models, []);
+  assert.equal(openai.hasStats, false);
+  assert.deepEqual(openai.bars, [0, 0]);
+  assert.equal(openai.compact, "", "nothing completed yet: the compact row shows only the active count");
 });
 
 test("groupAccounts hides unused entries, folds shared accounts and groups by family", () => {

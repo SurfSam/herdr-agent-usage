@@ -31,6 +31,8 @@ const (
 	// syntheticModel marks assistant entries Claude Code wrote itself (API
 	// errors, local notices): no model call produced them.
 	syntheticModel = "<synthetic>"
+	// anthropicProvider labels every Claude Code response's provider.
+	anthropicProvider = "anthropic"
 	// interruptMarker prefixes the user entry Claude Code writes when the
 	// user cancels a turn.
 	interruptMarker = "[Request interrupted by user"
@@ -421,6 +423,8 @@ func ResolveResponseTimingsForSession(sessionID string, sinceMs int64) []core.Re
 	kept := timings[:0]
 	for _, t := range timings {
 		if t.CompletedMs == 0 || t.CompletedMs >= sinceMs {
+			// Claude Code transcripts name no provider; it speaks the Anthropic API.
+			t.Provider = anthropicProvider
 			kept = append(kept, t)
 		}
 	}

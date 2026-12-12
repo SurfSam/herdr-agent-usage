@@ -429,10 +429,17 @@ func ResolveResponseTimingsIn(home string, sessionID, cwd *string, sinceMs int64
 	if err != nil {
 		return nil
 	}
+	// The rollout names its provider once, in session_meta; Codex's own
+	// default is the OpenAI API.
+	providerID := readSessionMeta(path).modelProvider
+	if providerID == "" {
+		providerID = "openai"
+	}
 	timings := ResponseTimingsFromLines(lines)
 	kept := timings[:0]
 	for _, t := range timings {
 		if t.CompletedMs == 0 || t.CompletedMs >= sinceMs {
+			t.Provider = providerID
 			kept = append(kept, t)
 		}
 	}

@@ -140,33 +140,47 @@ export const compactPlaceholder = (p) => (p.status === "needs-login" ? `run ${p.
 // "446" -> "446 tok/s"; the report's "—" (not recorded) stays bare.
 const rateText = (rate) => (rate === "—" ? rate : `${rate} tok/s`);
 
-// The throughput section as display data, or null when the report has none.
-// Go precomputes every figure's text; this only arranges it. `bars` are the
-// token buckets scaled to the busiest one (0-1), oldest first.
-export function throughputView(report) {
-  const tp = report?.throughput;
-  if (!tp) return null;
-  const peak = Math.max(0, ...tp.buckets);
-  const text = tp.text;
+const activeLabel = (n) => (n > 0 ? `● ${n} active` : "idle");
+
+// One provider's section. A single model is named in the heading; several
+// get a table. `bars` are the token buckets scaled to the busiest one (0-1),
+// oldest first.
+function providerThroughputView(p) {
+  const peak = Math.max(0, ...p.buckets);
+  const text = p.text;
   return {
-    meta: `last ${tp.tag} · ${text.requests}`,
-    active: tp.active > 0 ? `● ${tp.active} active` : "idle",
-    activeCount: tp.active,
+    name: p.provider,
+    meta: [p.models.length === 1 ? p.models[0].model : "", text.requests].filter(Boolean).join(" · "),
+    active: activeLabel(p.active),
+    activeCount: p.active,
+    hasStats: p.requests > 0,
     tiles: [
       { label: "TTFT", value: text.ttft },
       { label: "Output", value: rateText(text.outputRate) },
       { label: "Input", value: rateText(text.inputRate) },
       { label: "Response", value: text.response },
     ],
-    bars: tp.buckets.map((b) => (peak > 0 ? b / peak : 0)),
+    bars: p.buckets.map((b) => (peak > 0 ? b / peak : 0)),
     tokens: `${text.outputTokens} out · ${text.inputTokens} in`,
-    span: `${tp.tag} · ${tp.bucketMinutes}m bars`,
-    models: tp.models.map((m) => ({
+    models: p.models.length > 1 ? p.models.map((m) => ({
       model: m.model, ttft: m.text.ttft, rate: m.text.outputRate, response: m.text.response, out: m.text.outputTokens,
-    })),
-    activeLine: tp.activeByAgent.map((a) => `${a.agent} ${a.count}`).join(" · "),
+    })) : [],
     // The compact row: TTFT · output speed · response time · tokens out.
-    compact: tp.requests > 0 ? [text.ttft, `${text.outputRate}/s`, text.response, text.outputTokens].join(" · ") : "",
+    compact: p.requests > 0 ? [text.ttft, `${text.outputRate}/s`, text.response, text.outputTokens].join(" · ") : "",
+  };
+}
+
+// The throughput section as display data, or null when the report has none.
+// Go precomputes every figure's text; this only arranges it per provider.
+export function throughputView(report) {
+  const tp = report?.throughput;
+  if (!tp) return null;
+  return {
+    meta: `last ${tp.tag} · ${tp.requestsText}`,
+    active: activeLabel(tp.active),
+    activeCount: tp.active,
+    span: `${tp.tag} · ${tp.bucketMinutes}m bars`,
+    providers: tp.providers.map(providerThroughputView),
   };
 }
 

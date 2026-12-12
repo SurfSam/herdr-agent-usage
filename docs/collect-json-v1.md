@@ -89,22 +89,26 @@ Adding fields is compatible. Renaming or removing one bumps `version`.
   // Live token throughput of the open panes over the last hour; null when no
   // open pane's harness recorded a response in that hour or one in flight.
   "throughput": {
-    "windowMinutes": 60, "tag": "1h",
-    "requests": 14,                  // responses completed in the window
-    "ttftMs": 1200,                  // median time to first token, or null
-    "outputTokensPerSec": 446.2,     // output tokens / generation seconds, or null
-    "inputTokensPerSec": 12000,      // prompt tokens / TTFT seconds, or null
-    "responseMs": 3200,              // median request-to-completion time, or null
-    "outputTokens": 24500, "inputTokens": 1200000,
-    "text": { "ttft": "1.2s", "outputRate": "446", "inputRate": "12k", "response": "3.2s",
-              "outputTokens": "24.5k", "inputTokens": "1.2M", "requests": "14 reqs" },
+    "windowMinutes": 60, "tag": "1h", "bucketMinutes": 5,
+    "requests": 14, "requestsText": "14 reqs",  // responses completed in the window, all providers
+    "active": 2,                     // requests in flight now, all providers
+    // One entry per API provider, busiest (output tokens) first.
+    "providers": [{
+      "provider": "anthropic",       // the id the harness records; lower-cased
+      "requests": 12,
+      "ttftMs": 1200,                // median time to first token, or null
+      "outputTokensPerSec": 446.2,   // output tokens / generation seconds, or null
+      "inputTokensPerSec": 12000,    // prompt tokens / TTFT seconds, or null
+      "responseMs": 3200,            // median request-to-completion time, or null
+      "outputTokens": 24500, "inputTokens": 1200000,
+      "text": { "ttft": "1.2s", "outputRate": "446", "inputRate": "12k", "response": "3.2s",
+                "outputTokens": "24.5k", "inputTokens": "1.2M", "requests": "12 reqs" },
                                      // what the text pane prints; "—" for a null figure
-    "active": 2,                     // requests in flight now
-    "activeByAgent": [{ "agent": "claude", "count": 1 }, { "agent": "codex", "count": 1 }],
-    "bucketMinutes": 5,
-    "buckets": [0, 120, 3400, 0, 0, 0, 0, 0, 0, 0, 980, 2100],  // output tokens, oldest first
-    "sparkline": " ▁█      ▃▅",
-    "models": [{ "model": "claude-opus-5-5", "requests": 7, "ttftMs": 1200, "…": "same fields as above" }]
+      "active": 1,                   // this provider's requests in flight now
+      "buckets": [0, 120, 3400, 0, 0, 0, 0, 0, 0, 0, 980, 2100],  // output tokens, oldest first
+      "sparkline": " ▁█      ▃▅",
+      "models": [{ "model": "claude-opus-5-5", "requests": 7, "ttftMs": 1200, "…": "same figures as the provider" }]
+    }]
   },
   // Exact input files; watch their parent folders and compare file contents.
   "watchFiles": ["/home/me/.claude/herdr-usagebar/claude-limits-latest.json"],
@@ -139,7 +143,11 @@ input tokens/s) exists only where the harness stamps the first output: OMP's
 turn-level `time_to_first_token_ms` for a turn's first response, and OpenCode's
 first text or reasoning part. Output tokens/s runs from the first token when
 it is known, otherwise from the request. TTFT and response time are medians;
-token rates are token-weighted. A request counts as active while its harness
+token rates are token-weighted. Figures are per API provider: OMP/Pi and
+OpenCode record it per response, Codex once per rollout
+(`session_meta.model_provider`), and Claude Code is always `anthropic`; a
+response without one is filed under its pane's agent id. OMP panes include
+their task subagents' transcripts. A request counts as active while its harness
 shows it sent and unanswered and, when the pane reports a status, the agent is
 `working`; without a status, an unanswered request older than 10 minutes is
 treated as abandoned. Harnesses that record no per-response timing (Cursor,

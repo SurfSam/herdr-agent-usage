@@ -38,10 +38,12 @@ panel. The preview uses synthetic account data.
   - A `⚠ low cache performance` line when an open pane's prompt-cache hit rate
     is low.
   - A **Throughput** section after the accounts: `last 1h · 14 reqs` and
-    `● 2 active` in the heading, four tiles (TTFT, Output and Input tok/s,
-    Response), a bar per 5 minutes of output tokens with the hour's totals, a
-    per-model table (TTFT, tok/s, resp, out) and the agents with requests in
-    flight. Compact folds it to one row: `Throughput ● 2  1.2s · 446/s · 3.2s · 24.5k`.
+    `● 2 active` in the heading, then one part per API provider (`anthropic`,
+    `sipgate`, …): its name, model and request count, `● N active`, four
+    tiles (TTFT, Output and Input tok/s, Response), a bar per 5 minutes of
+    output tokens with the hour's totals and, when it served several models,
+    a per-model table (TTFT, tok/s, resp, out). Compact folds each provider
+    to one row: `anthropic ● 2  1.2s · 446/s · 3.2s · 24.5k`.
   - Footer, h40: `Updated 21:22 · every 15s`, a **Full | Compact** toggle and
     a **Refresh r** button.
 

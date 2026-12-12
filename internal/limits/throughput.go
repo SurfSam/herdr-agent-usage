@@ -16,6 +16,9 @@
  *   - Output rate is measured from the first token where the harness
  *     records it, otherwise from the request itself. Input rate is the
  *     prompt read before the first token, so it only exists where TTFT does.
+ *   - Figures are per API provider: medians and rates across providers with
+ *     unrelated latency profiles would describe neither. A response whose
+ *     harness names no provider is filed under the pane's agent.
  */
 package limits
 
@@ -59,24 +62,27 @@ type ThroughputModel struct {
 	ThroughputStats
 }
 
-// ThroughputActive counts in-flight requests for one agent.
-type ThroughputActive struct {
-	Agent string
-	Count int
+// ThroughputProvider is one API provider's share of the window.
+type ThroughputProvider struct {
+	Provider string
+	ThroughputStats
+	// Active is the number of this provider's requests in flight right now.
+	Active int
+	// Buckets are output tokens per BucketMinutes slice, oldest first.
+	Buckets []float64
+	// Models are ordered by output tokens, then request count.
+	Models []ThroughputModel
 }
 
 // ThroughputSummary is the panel's throughput block.
 type ThroughputSummary struct {
 	WindowMinutes int
 	BucketMinutes int
-	ThroughputStats
-	// Active is the number of requests in flight right now.
-	Active        int
-	ActiveByAgent []ThroughputActive
-	// Buckets are output tokens per BucketMinutes slice, oldest first.
-	Buckets []float64
-	// Models are ordered by output tokens, then request count.
-	Models []ThroughputModel
+	// Requests and Active total the providers' completed and in-flight requests.
+	Requests int
+	Active   int
+	// Providers are ordered by output tokens, then requests in flight.
+	Providers []ThroughputProvider
 }
 
 // PaneResponseTimings is what one open pane's provider reported.
@@ -93,32 +99,50 @@ const unknownModelLabel = "unknown"
 // there is nothing to show.
 func SummarizeThroughput(panes []PaneResponseTimings, nowMs int64) *ThroughputSummary {
 	startMs := WindowStartMs(nowMs, ThroughputWindowMinutes)
-	completed, active := partitionResponses(panes, startMs, nowMs)
-	if len(completed) == 0 && len(active) == 0 {
+	byProvider := partitionResponses(panes, startMs, nowMs)
+	if len(byProvider) == 0 {
 		return nil
 	}
 
 	summary := &ThroughputSummary{
-		WindowMinutes:   ThroughputWindowMinutes,
-		BucketMinutes:   ThroughputBucketMinutes,
-		ThroughputStats: throughputStats(completed),
-		Buckets:         outputBuckets(completed, startMs),
-		Models:          modelBreakdown(completed),
-		ActiveByAgent:   active,
+		WindowMinutes: ThroughputWindowMinutes,
+		BucketMinutes: ThroughputBucketMinutes,
+		Providers:     make([]ThroughputProvider, 0, len(byProvider)),
 	}
-	for _, a := range active {
-		summary.Active += a.Count
+	for name, set := range byProvider {
+		summary.Requests += len(set.completed)
+		summary.Active += set.active
+		summary.Providers = append(summary.Providers, ThroughputProvider{
+			Provider:        name,
+			ThroughputStats: throughputStats(set.completed),
+			Active:          set.active,
+			Buckets:         outputBuckets(set.completed, startMs),
+			Models:          modelBreakdown(set.completed),
+		})
 	}
+	slices.SortFunc(summary.Providers, func(a, b ThroughputProvider) int {
+		return cmp.Or(
+			cmp.Compare(b.OutputTokens, a.OutputTokens),
+			cmp.Compare(b.Active, a.Active),
+			cmp.Compare(b.Requests, a.Requests),
+			cmp.Compare(a.Provider, b.Provider),
+		)
+	})
 	return summary
 }
 
-// partitionResponses splits the reported responses into those that completed
-// inside the window and per-agent in-flight counts. A response reported by
-// two panes (both resolved to one session) is counted once.
-func partitionResponses(panes []PaneResponseTimings, startMs, nowMs int64) ([]core.ResponseTiming, []ThroughputActive) {
+// providerResponses is one provider's completed responses and in-flight count.
+type providerResponses struct {
+	completed []core.ResponseTiming
+	active    int
+}
+
+// partitionResponses files the reported responses by provider: those that
+// completed inside the window, and a count of those in flight. A response
+// reported by two panes (both resolved to one session) is counted once.
+func partitionResponses(panes []PaneResponseTimings, startMs, nowMs int64) map[string]*providerResponses {
 	seen := make(map[string]bool)
-	activeByAgent := make(map[string]int)
-	var completed []core.ResponseTiming
+	byProvider := make(map[string]*providerResponses)
 	for _, pane := range panes {
 		agent := strings.ToLower(pane.Pane.Agent)
 		for _, r := range pane.Timings {
@@ -129,25 +153,27 @@ func partitionResponses(panes []PaneResponseTimings, startMs, nowMs int64) ([]co
 				}
 				seen[key] = true
 			}
-			switch {
-			case r.InFlight():
-				if inFlightBelieved(pane.Pane.Status, r, nowMs) {
-					activeByAgent[agent]++
-				}
-			case r.CompletedMs >= startMs:
-				completed = append(completed, r)
+			inFlight := r.InFlight()
+			if inFlight && !inFlightBelieved(pane.Pane.Status, r, nowMs) || !inFlight && r.CompletedMs < startMs {
+				continue
+			}
+			name := strings.ToLower(r.Provider)
+			if name == "" {
+				name = agent
+			}
+			set := byProvider[name]
+			if set == nil {
+				set = &providerResponses{}
+				byProvider[name] = set
+			}
+			if inFlight {
+				set.active++
+			} else {
+				set.completed = append(set.completed, r)
 			}
 		}
 	}
-
-	active := make([]ThroughputActive, 0, len(activeByAgent))
-	for agent, count := range activeByAgent {
-		active = append(active, ThroughputActive{Agent: agent, Count: count})
-	}
-	slices.SortFunc(active, func(a, b ThroughputActive) int {
-		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Agent, b.Agent))
-	})
-	return completed, active
+	return byProvider
 }
 
 // inFlightBelieved decides whether an unfinished request is really running.

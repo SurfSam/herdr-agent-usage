@@ -267,7 +267,8 @@ func TestResolveResponseTimingsIn_WindowAndInFlight(t *testing.T) {
 	}
 	hour := int64(time.Hour / time.Millisecond)
 	lines := []string{
-		rolloutLine(-2*hour, "session_meta", `{"session_id":"`+sessionID+`","cwd":"/repo"}`),
+		// The rollout's provider comes from session_meta, not Codex's default.
+		rolloutLine(-2*hour, "session_meta", `{"session_id":"`+sessionID+`","cwd":"/repo","model_provider":"ollama-launch"}`),
 		taskStarted(-2*hour, "t0"),
 		messageItem(-2*hour+100, "user"),
 		messageItem(-2*hour+2_000, "assistant"),
@@ -290,8 +291,8 @@ func TestResolveResponseTimingsIn_WindowAndInFlight(t *testing.T) {
 
 	got := ResolveResponseTimingsIn(home, &sessionID, nil, atMs(-hour))
 	assertTimings(t, got, []core.ResponseTiming{
-		{ID: "resp_new", Model: "gpt-5.6-sol", StartedMs: atMs(100), CompletedMs: atMs(2_100), InputTokens: 20, OutputTokens: 8},
-		{ID: "pending:" + at(3_000), Model: "gpt-5.6-sol", StartedMs: atMs(3_000)},
+		{ID: "resp_new", Provider: "ollama-launch", Model: "gpt-5.6-sol", StartedMs: atMs(100), CompletedMs: atMs(2_100), InputTokens: 20, OutputTokens: 8},
+		{ID: "pending:" + at(3_000), Provider: "ollama-launch", Model: "gpt-5.6-sol", StartedMs: atMs(3_000)},
 	})
 
 	unknown := "00000000-0000-0000-0000-000000000000"

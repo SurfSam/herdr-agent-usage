@@ -195,18 +195,30 @@ temporarily missing.
 ### Token throughput
 
 The Agent Usage pane ends with a **Throughput** block built from the open
-panes' own transcripts, refreshed with the pane:
+panes' own transcripts, refreshed with the pane. It has one section per API
+provider, busiest first, so a fast gateway and a slow frontier model are never
+averaged together:
 
 ```text
-Throughput · 1h · 48 reqs   ● 2 active
+Throughput · 1h · 141 reqs   ● 2 active
+anthropic · 132 reqs   ● 1 active
   TTFT        out tok/s   in tok/s    response
-  2.9s        124         31k         8.7s
-  tokens      ▁▄▃██▅▂  44k out · 4.5M in
+  927ms       130         250k        4.6s
+  tokens      ▁▄▃██▅▂  124k out · 34M in
   model                          TTFT  tok/s   resp    out
-  claude-opus-5-5                3.2s    110   9.5s    41k
-  gpt-5.6-sol                   800ms    310   2.2s   2.6k
-  active  claude 1 · codex 1
+  claude-opus-5-5               927ms    130   4.6s   122k
+  claude-haiku-4-5              610ms    240   1.1s   2.1k
+sipgate · sipgate-coding-plus · 9 reqs   ● 1 active
+  TTFT        out tok/s   in tok/s    response
+  323ms       240         17k         620ms
+  tokens          ▃█▂  1.3k out · 51k in
 ```
+
+A provider that served one model names it in its heading; several get a model
+table. Providers are the ids the harness records (`anthropic`, `openai`,
+`openai-codex`, or a custom one such as an OMP `models.yml` gateway). OMP
+panes include their task subagents' transcripts (`<session>/<Name>.jsonl`),
+so requests a subagent sends to another provider show up under that provider.
 
 - **TTFT**: median time from request to first output token.
 - **out tok/s**: output tokens divided by generation time (from the first
@@ -214,22 +226,22 @@ Throughput · 1h · 48 reqs   ● 2 active
 - **in tok/s**: prompt tokens (cached included) divided by TTFT; shown only
   where TTFT is measurable.
 - **response**: median request-to-completion time.
-- **active**: requests sent and not yet answered, per agent. With a pane
-  status from Herdr, only `working` agents count.
+- **active**: requests sent and not yet answered, per provider. With a pane
+  status from Herdr, only requests of `working` agents count.
 - **tokens**: output tokens per 5-minute bar, with hour totals.
 
 Like the rest of the pane it steps down with the pane height: the full block,
-then without the model table, then one line
-(`Throughput ● 2  2.9s · 124/s · 8.7s · 44k`). Narrow panes switch the tiles
-to short labels (`TTFT out/s in/s resp`). The herdr-app panel shows
-the same figures in its **Full | Compact** views.
+then without the model tables, then one line per provider under a
+`Throughput · 1h` title (`  anthropic ● 1  927ms · 130/s · 4.6s · 124k`).
+Narrow panes switch the tiles to short labels (`TTFT out/s in/s resp`). The
+herdr-app panel shows the same sections in its **Full | Compact** views.
 
-| Agent | Throughput source | TTFT |
-| --- | --- | --- |
-| OMP / Pi | assistant message `timestamp` / `ttft` / `duration` / `completedAt` | OMP: yes; stock Pi: when recorded |
-| Claude Code | `api-request` markers (or the triggering entry) and per-block stamps | Thinking-first responses (`thinkingDurationMs`) |
-| Codex | Tool output / turn start to `token_count` | First response of a turn (`time_to_first_token_ms`) |
-| OpenCode | Assistant message `time.created` / `time.completed` | First text or reasoning part |
+| Agent | Throughput source | Provider | TTFT |
+| --- | --- | --- | --- |
+| OMP / Pi | assistant message `timestamp` / `ttft` / `duration` / `completedAt` | message `provider`; `model_change` for a request still in flight | OMP: yes; stock Pi: when recorded |
+| Claude Code | `api-request` markers (or the triggering entry) and per-block stamps | always `anthropic` | Thinking-first responses (`thinkingDurationMs`) |
+| Codex | Tool output / turn start to `token_count` | `session_meta.model_provider` (default `openai`) | First response of a turn (`time_to_first_token_ms`) |
+| OpenCode | Assistant message `time.created` / `time.completed` | message `providerID` | First text or reasoning part |
 
 Cursor, Antigravity, Hermes, Devin, Grok and Kilo record no per-response
 timing locally and contribute nothing. Sessions are read from each harness's

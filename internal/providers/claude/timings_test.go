@@ -244,8 +244,8 @@ func TestProvider_ResolveResponseTimings(t *testing.T) {
 		Session: &provider.AgentSession{Kind: "id", Value: providerTestSessionID},
 	}, atMs(0))
 	want := []core.ResponseTiming{
-		{ID: "msg_new", Model: "claude-opus-5-5", StartedMs: atMs(-1000), CompletedMs: atMs(2000), InputTokens: 1302, OutputTokens: 50},
-		{ID: "pending:r3", Model: "claude-opus-5-5", StartedMs: atMs(3000)},
+		{ID: "msg_new", Provider: "anthropic", Model: "claude-opus-5-5", StartedMs: atMs(-1000), CompletedMs: atMs(2000), InputTokens: 1302, OutputTokens: 50},
+		{ID: "pending:r3", Provider: "anthropic", Model: "claude-opus-5-5", StartedMs: atMs(3000)},
 	}
 	assertTimings(t, got, want)
 

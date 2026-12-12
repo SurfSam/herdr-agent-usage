@@ -337,47 +337,56 @@ export default class AgentUsage extends View {
         .child(compactPlaceholder(p))));
   }
 
-  // The full throughput section: headline tiles, output tokens over the
-  // window as bars, then per-model rows and the agents with requests in flight.
+  // The full throughput section: a totals heading, then per provider its
+  // headline tiles, output tokens over the window as bars and, when it served
+  // several models, per-model rows.
   throughput(v, separated, t) {
-    const mono = monoFont();
     const heading = h_flex().h(34).gap(9).items_center()
       .child(svg(THROUGHPUT_ICON).size(16).flex_none().text_color(t.foreground))
       .child(div().font_semibold().child("Throughput"))
       .child(div().text_color(t.muted).child(`· ${v.meta}`))
       .child(div().flex_1())
       .child(div().text_size(11.5).text_color(v.activeCount > 0 ? t.ansi2 : t.dim).child(v.active));
-    const tiles = h_flex().gap(6).children(v.tiles.map((tile) => v_flex().flex_1().min_w(0).px(8).py(5).rounded(7).bg(t.raised)
+    return v_flex().id("throughput").px(14).pt(6).pb(10).gap(10).when(separated, (el) => el.border_t(1).border_color(t.border))
+      .child(heading)
+      .children(v.providers.map((p) => this.providerThroughput(p, v.span, t)));
+  }
+
+  providerThroughput(p, span, t) {
+    const mono = monoFont();
+    const heading = h_flex().gap(8).items_center()
+      .child(div().flex_none().font_semibold().text_size(12.5).child(p.name))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(p.meta))
+      .child(div().flex_none().text_size(11.5).text_color(p.activeCount > 0 ? t.ansi2 : t.dim).child(p.active));
+    const tiles = h_flex().gap(6).children(p.tiles.map((tile) => v_flex().flex_1().min_w(0).px(8).py(5).rounded(7).bg(t.raised)
       .child(div().text_size(10.5).text_color(t.dim).truncate().child(tile.label))
       .child(div().text_size(14).font_semibold().truncate().child(tile.value))));
-    const chart = h_flex().h(28).gap(2).items_end().children(v.bars.map((f) => div().flex_1().rounded(1)
+    const chart = h_flex().h(28).gap(2).items_end().children(p.bars.map((f) => div().flex_1().rounded(1)
       .h(f > 0 ? Math.max(2, Math.round(f * 28)) : 1).bg(f > 0 ? t.ansi2 : t.border)));
     const tokens = h_flex().gap(8).items_center().text_size(11.5)
-      .child(div().text_color(t.dim).child(`tokens · ${v.span}`))
+      .child(div().text_color(t.dim).child(`tokens · ${span}`))
       .child(div().flex_1())
-      .child(div().text_color(t.muted).child(v.tokens));
+      .child(div().text_color(t.muted).child(p.tokens));
     const cell = (text, color, width = 52) => div().w(width).flex_none().text_right().font_family(mono).text_size(11.5).text_color(color).child(text);
     const tableRow = (m, color) => h_flex().h(20).gap(4).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(m.model))
       .child(cell(m.ttft, color)).child(cell(m.rate, color)).child(cell(m.response, color)).child(cell(m.out, color, 44));
-    return v_flex().id("throughput").px(14).pt(6).pb(10).gap(6).when(separated, (el) => el.border_t(1).border_color(t.border))
+    return v_flex().gap(6)
       .child(heading)
-      .when(v.models.length > 0, (el) => el.child(tiles).child(chart).child(tokens)
-        .child(v_flex().pt(2)
-          .child(tableRow({ model: "model", ttft: "TTFT", rate: "tok/s", response: "resp", out: "out" }, t.dim))
-          .children(v.models.map((m) => tableRow(m, t.foreground)))))
-      .when(Boolean(v.activeLine), (el) => el.child(h_flex().gap(6).text_size(11.5)
-        .child(div().flex_none().text_color(t.dim).child("active"))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(v.activeLine))));
+      .when(p.hasStats, (el) => el.child(tiles).child(chart).child(tokens))
+      .when(p.models.length > 0, (el) => el.child(v_flex().pt(2)
+        .child(tableRow({ model: "model", ttft: "TTFT", rate: "tok/s", response: "resp", out: "out" }, t.dim))
+        .children(p.models.map((m) => tableRow(m, t.foreground)))));
   }
 
-  // The compact throughput row: one line like the compact accounts.
+  // The compact throughput rows: one line per provider, like the compact accounts.
   compactThroughput(v, separated, t) {
-    return h_flex().h(30).px(14).gap(8).items_center().when(separated, (el) => el.border_t(1).border_color(t.border))
-      .child(svg(THROUGHPUT_ICON).size(16).flex_none().text_color(t.foreground))
-      .child(div().flex_none().text_color(t.muted).child("Throughput"))
-      .when(v.activeCount > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.ansi2).child(`● ${v.activeCount}`)))
-      .child(div().flex_1().min_w(0).truncate().text_right().font_family(monoFont()).text_size(11.5).child(v.compact));
+    return v_flex().when(separated, (el) => el.border_t(1).border_color(t.border))
+      .children(v.providers.map((p) => h_flex().h(30).px(14).gap(8).items_center()
+        .child(svg(THROUGHPUT_ICON).size(16).flex_none().text_color(t.foreground))
+        .child(div().flex_none().text_color(t.muted).child(p.name))
+        .when(p.activeCount > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.ansi2).child(`● ${p.activeCount}`)))
+        .child(div().flex_1().min_w(0).truncate().text_right().font_family(monoFont()).text_size(11.5).child(p.compact))));
   }
 
   empty(t) {

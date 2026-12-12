@@ -9,12 +9,18 @@
  * Branches are deliberately ignored: timings describe requests that actually
  * happened, and responses on abandoned parentId branches were still served.
  * File order is append order, so the newest entry is always the live tip.
+ *
+ * OMP's task subagents write their own transcripts beside the session
+ * (<session>/<Name>.jsonl); their requests count toward the pane, which is
+ * how a gateway only subagents use (models.yml providers) shows up at all.
  */
 package omp
 
 import (
 	"encoding/json"
+	"io/fs"
 	"math"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -47,10 +53,21 @@ type timingMessage struct {
 }
 
 type timingLine struct {
-	Type      string         `json:"type"`
-	ID        string         `json:"id"`
-	Timestamp string         `json:"timestamp"`
-	Message   *timingMessage `json:"message"`
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	Timestamp string `json:"timestamp"`
+	// Model is a model_change entry's "provider/model" selection.
+	Model   string         `json:"model"`
+	Message *timingMessage `json:"message"`
+}
+
+// splitModelSelector splits a model_change "provider/model" selection.
+func splitModelSelector(selector string) (providerID, model string) {
+	providerID, model, ok := strings.Cut(selector, "/")
+	if !ok {
+		return "", selector
+	}
+	return providerID, model
 }
 
 // lineTimestamp decodes only the line's ISO write time; used by the cheap
@@ -106,6 +123,7 @@ func completedTiming(line timingLine) (core.ResponseTiming, bool) {
 	}
 	timing := core.ResponseTiming{
 		ID:           id,
+		Provider:     msg.Provider,
 		Model:        msg.Model,
 		StartedMs:    msg.Timestamp,
 		InputTokens:  input,
@@ -127,12 +145,12 @@ func completedTiming(line timingLine) (core.ResponseTiming, bool) {
 	return timing, true
 }
 
-func pendingTiming(line timingLine, model string) *core.ResponseTiming {
+func pendingTiming(line timingLine, providerID, model string) *core.ResponseTiming {
 	started := line.Message.Timestamp
 	if started <= 0 {
 		started = parseISOMs(line.Timestamp)
 	}
-	return &core.ResponseTiming{ID: pendingIDPrefix + line.ID, Model: model, StartedMs: started}
+	return &core.ResponseTiming{ID: pendingIDPrefix + line.ID, Provider: providerID, Model: model, StartedMs: started}
 }
 
 func countToolCalls(msg *timingMessage) int {
@@ -149,23 +167,35 @@ func countToolCalls(msg *timingMessage) int {
 // timings, oldest first. Completed responses come from assistant messages; a
 // trailing in-flight request is appended when the newest request trigger (a
 // user/developer/custom message, or the toolResult completing every tool call
-// of the preceding assistant) has no assistant reply after it.
+// of the preceding assistant) has no assistant reply after it. The in-flight
+// entry names the newest selected provider and model: the last model_change
+// or assistant reply before it.
 func ResponseTimingsFromLines(lines []string) []core.ResponseTiming {
 	var (
-		out         []core.ResponseTiming
-		seen        = map[string]bool{}
-		pending     *core.ResponseTiming
-		latestModel string
+		out                         []core.ResponseTiming
+		seen                        = map[string]bool{}
+		pending                     *core.ResponseTiming
+		latestProvider, latestModel string
 		// Tool results still owed by the newest assistant; the follow-up
 		// request is sent only once the last one lands.
 		awaitingResults int
 	)
 	for _, raw := range lines {
-		if !strings.Contains(raw, `"role"`) {
+		isModelChange := strings.Contains(raw, `"model_change"`)
+		if !isModelChange && !strings.Contains(raw, `"role"`) {
 			continue
 		}
 		var line timingLine
-		if json.Unmarshal([]byte(raw), &line) != nil || line.Type != "message" || line.Message == nil {
+		if json.Unmarshal([]byte(raw), &line) != nil {
+			continue
+		}
+		if line.Type == "model_change" {
+			if line.Model != "" {
+				latestProvider, latestModel = splitModelSelector(line.Model)
+			}
+			continue
+		}
+		if line.Type != "message" || line.Message == nil {
 			continue
 		}
 		msg := line.Message
@@ -174,7 +204,7 @@ func ResponseTimingsFromLines(lines []string) []core.ResponseTiming {
 			pending = nil
 			awaitingResults = 0
 			if msg.Model != "" {
-				latestModel = msg.Model
+				latestProvider, latestModel = msg.Provider, msg.Model
 			}
 			if msg.StopReason == "toolUse" {
 				awaitingResults = countToolCalls(msg)
@@ -189,7 +219,7 @@ func ResponseTimingsFromLines(lines []string) []core.ResponseTiming {
 			// Keep the earliest unanswered trigger: a queued follow-up prompt
 			// rides on the request already in flight.
 			if pending == nil {
-				pending = pendingTiming(line, latestModel)
+				pending = pendingTiming(line, latestProvider, latestModel)
 			}
 			awaitingResults = 0
 		case msg.Role == "toolResult":
@@ -198,7 +228,7 @@ func ResponseTimingsFromLines(lines []string) []core.ResponseTiming {
 			}
 			awaitingResults--
 			if awaitingResults == 0 && pending == nil {
-				pending = pendingTiming(line, latestModel)
+				pending = pendingTiming(line, latestProvider, latestModel)
 			}
 		}
 	}
@@ -251,28 +281,49 @@ func readResponseTimings(path string, sinceMs int64) (timings []core.ResponseTim
 	return timings, true
 }
 
-// resolveOMPTimings mirrors resolveOMPUsage's session resolution.
+// resolveOMPTimings mirrors resolveOMPUsage's session resolution, then adds
+// the session's subagent transcripts.
 func resolveOMPTimings(input provider.UsageResolveInput, sinceMs int64) []core.ResponseTiming {
 	path := SessionPathFromInput(input)
-	if path != "" {
-		if timings, ok := readResponseTimings(path, sinceMs); ok {
-			return timings
-		}
-		if input.Cwd == nil {
-			return nil
-		}
+	timings, ok := readResponseTimings(path, sinceMs)
+	switch {
+	case ok:
+	case path != "" && input.Cwd != nil:
 		// Same exact-filename recovery as resolveOMPUsage for moved transcripts.
-		recovered := FindOMPSessionForCwdByFilename(*input.Cwd, path)
-		timings, _ := readResponseTimings(recovered, sinceMs)
-		return timings
+		path = FindOMPSessionForCwdByFilename(*input.Cwd, path)
+		timings, ok = readResponseTimings(path, sinceMs)
+	case path == "" && input.Session == nil && input.Cwd != nil:
+		// ID-only sessions cannot be matched to a file; cwd's newest transcript
+		// is used only when no session was reported at all.
+		path = FindLatestOMPSessionForCwd(*input.Cwd)
+		timings, ok = readResponseTimings(path, sinceMs)
 	}
-	// ID-only sessions cannot be matched to a file; cwd's newest transcript
-	// is used only when no session was reported at all.
-	if input.Session != nil || input.Cwd == nil {
+	if !ok {
 		return nil
 	}
-	timings, _ := readResponseTimings(FindLatestOMPSessionForCwd(*input.Cwd), sinceMs)
-	return timings
+	return append(timings, subagentTimings(path, sinceMs)...)
+}
+
+// subagentTimings reads the subagent transcripts OMP keeps in the folder
+// named after the session file, nested subagents included. Transcripts last
+// written before the lookback cannot hold a response in the window and are
+// not opened.
+func subagentTimings(sessionPath string, sinceMs int64) []core.ResponseTiming {
+	dir := strings.TrimSuffix(expandHome(sessionPath), ".jsonl")
+	cutoff := time.UnixMilli(sinceMs - timingLookbackMs)
+	var out []core.ResponseTiming
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
+			return nil
+		}
+		if info, err := d.Info(); err != nil || info.ModTime().Before(cutoff) {
+			return nil
+		}
+		timings, _ := readResponseTimings(path, sinceMs)
+		out = append(out, timings...)
+		return nil
+	})
+	return out
 }
 
 // resolvePiTimings mirrors resolvePiUsage's session resolution.

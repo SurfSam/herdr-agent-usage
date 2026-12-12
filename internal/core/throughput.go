@@ -12,6 +12,9 @@ type ResponseTiming struct {
 	// ID identifies the response within its harness (message or response
 	// id), so two panes resolving one session do not count it twice.
 	ID string
+	// Provider is the API provider that served the response ("anthropic",
+	// "openai", a custom gateway id), when recorded.
+	Provider string
 	// Model is the model id that served the response, when recorded.
 	Model string
 	// StartedMs is when the request was sent (unix ms), or 0 when unknown.
